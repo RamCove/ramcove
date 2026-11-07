@@ -24,7 +24,9 @@ from .context import AppContext, ServiceError
 def _secret(ctx: AppContext) -> bytes:
     if not ctx.settings.bank_secret:
         raise ServiceError(
-            "no_bank_secret", "the operator's question-bank secret is not configured; no bank can be issued", 503
+            "no_bank_secret",
+            "the operator's question-bank secret is not configured; no bank can be issued",
+            503,
         )
     return ctx.settings.bank_secret
 
@@ -82,7 +84,13 @@ def ensure_banks(
             .values(revealed_seed=seed, revealed_at=now())
         )
         audit.append(
-            conn, "operator", "question_bank_revealed", "question_bank", row.bank_id, {"seed": seed}, public=True
+            conn,
+            "operator",
+            "question_bank_revealed",
+            "question_bank",
+            row.bank_id,
+            {"seed": seed},
+            public=True,
         )
         revealed.append(row.bank_id)
     return {"committed": committed, "revealed": revealed}
