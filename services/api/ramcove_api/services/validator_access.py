@@ -1,10 +1,10 @@
-"""Who may read the owner's weight result: validators, and nobody else.
+"""Who may read the operator's weight result: validators, and nobody else.
 
 Every read of ``/v1/weights/latest`` is signed with the reader's hotkey (``weight_document.fetch_payload``)
 and carries a timestamp within ``FETCH_CLOCK_SKEW_S`` of this service's clock. The hotkey must hold a
 validator permit:
 
-- in simulation the dev chain has no stake, so a validator is a hotkey the owner lists in the validators
+- in simulation the dev chain has no stake, so a validator is a hotkey the operator lists in the validators
   table that is registered on the dev chain;
 - on a real network it is a hotkey with Bittensor's validator permit on the subnet
   (``SubstrateReader.validator_permit_hotkeys``). This release checks permits on the simulated chain; on

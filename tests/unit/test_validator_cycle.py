@@ -1,4 +1,4 @@
-"""ramcove-validator's cycle: it submits only a result signed by the pinned owner key and fit for this chain."""
+"""ramcove-validator's cycle: it submits only a result signed by the pinned operator key and fit for this chain."""
 
 from __future__ import annotations
 
@@ -51,9 +51,9 @@ class Source:
 
 
 class Chain:
-    def __init__(self, block=1100, uids=None, owner="5Owner", genesis=GENESIS):
+    def __init__(self, block=1100, uids=None, operator="5Owner", genesis=GENESIS):
         self.v = ChainView(
-            "ramcove-devchain", genesis, 0, block, uids or {"5Owner": 0, "5King1": 7, "5Val": 9}, owner
+            "ramcove-devchain", genesis, 0, block, uids or {"5Owner": 0, "5King1": 7, "5Val": 9}, operator
         )
 
     def view(self):
@@ -82,7 +82,7 @@ def test_a_valid_result_is_submitted_with_the_validators_own_uids():
     assert sub.calls == [([7], [U16_MAX], 100)]  # the only king holds the whole allocation
 
 
-def test_nothing_is_submitted_when_the_owner_is_unreachable():
+def test_nothing_is_submitted_when_the_operator_is_unreachable():
     out, sub = cycle(Source(error=ConnectionError("down")))
     assert out.action == "unavailable" and sub.calls == []
 
@@ -105,9 +105,9 @@ def test_an_expired_or_foreign_result_is_refused():
     assert expired.action == foreign.action == "refused"
 
 
-def test_the_burn_must_go_to_the_subnet_owner():
-    out, sub = cycle(Source(signed_doc()), Chain(owner="5SomeoneElse"))
-    assert out.action == "refused" and "owner" in out.reason and sub.calls == []
+def test_the_burn_must_go_to_the_subnet_operator():
+    out, sub = cycle(Source(signed_doc()), Chain(operator="5SomeoneElse"))
+    assert out.action == "refused" and "operator" in out.reason and sub.calls == []
 
 
 def test_an_unregistered_validator_does_not_submit():

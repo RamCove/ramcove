@@ -13,7 +13,7 @@ from substrateinterface import Keypair
 
 
 def pack(manifest: dict[str, Any], patch: str, notice: str | None = None) -> bytes:
-    """Byte-for-byte reproducible tar.gz: fixed order, mtime 0, no owner names."""
+    """Byte-for-byte reproducible tar.gz: fixed order, mtime 0, no uid/gid or user names."""
     entries = [
         ("manifest.json", json.dumps(manifest, indent=2, sort_keys=True).encode() + b"\n"),
         ("patch.diff", patch.encode()),

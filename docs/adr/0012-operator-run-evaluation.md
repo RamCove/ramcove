@@ -19,7 +19,7 @@ scoring jobs; where only the operator scores, it has nothing to gate.
   (ADR 0014).
 - Every validator, the operator's included, runs `ramcove-validator` on a CPU machine. Each cycle it fetches the
   result, verifies the signature against the key pinned for that network (never a key the server names),
-  checks the network, netuid and validity window, requires the burn hotkey to be the subnet owner, maps
+  checks the network, netuid and validity window, requires the burn hotkey to be the subnet operator, maps
   hotkeys to UIDs (an unregistered king's share goes to the burn), submits, and resubmits once a tempo. It
   fails closed: without a valid result it submits nothing.
 - No extra stake threshold. Setting weights needs Bittensor's validator permit, which the chain enforces.

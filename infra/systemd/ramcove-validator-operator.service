@@ -6,7 +6,7 @@ Wants=ramcove-api.service
 [Service]
 Type=simple
 WorkingDirectory=/root/draven/room
-ExecStart=/root/draven/room/.venv/bin/ramcove-validator --api http://127.0.0.1:8787 --key-uri //RamCoveDemoValidatorOperator --state /var/lib/ramcove/validator-owner.json
+ExecStart=/root/draven/room/.venv/bin/ramcove-validator --api http://127.0.0.1:8787 --key-uri //RamCoveDemoValidatorOperator --state /var/lib/ramcove/validator-operator.json
 Restart=always
 RestartSec=10
 NoNewPrivileges=true

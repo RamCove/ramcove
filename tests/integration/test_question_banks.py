@@ -1,4 +1,4 @@
-"""The owner's question bank end to end: committed ahead, used by every job in the period, revealed after."""
+"""The operator's question bank end to end: committed ahead, used by every job in the period, revealed after."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def test_every_evaluation_in_a_period_answers_the_same_questions_and_the_champio
     assert all("champion_answers" not in r for r in full)
 
 
-def test_workers_receive_the_period_seed_never_the_owner_secret(ctx):
+def test_workers_receive_the_period_seed_never_the_operator_secret(ctx):
     bring_workers_online(ctx, ("w-op-1",))
     payload = queue.lease_next(ctx, "w-op-1")  # the first job is the champion's fixed score
     assert payload["bank"]["bank_id"].endswith(f":bank:{period_index(ctx_rule(ctx), banks.now())}")

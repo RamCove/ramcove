@@ -36,7 +36,7 @@ class Settings:
     # Public demo only: approve a technically passing submission after this many seconds, as a labelled
     # stand-in for the human reviewer. 0 keeps every review with a person.
     demo_auto_review_s: int = 0
-    # The owner platform's secret for the question banks. Each period's seed is derived from it, so it must
+    # The operator platform's secret for the question banks. Each period's seed is derived from it, so it must
     # never reach a repository or a worker; workers receive only the current period's seed.
     bank_secret: bytes | None = None
 
@@ -77,7 +77,7 @@ def load_settings() -> Settings:
     )
 
 
-# Demo, test and local runs have no owner secret to protect; they use this labelled stand-in. Any other
+# Demo, test and local runs have no operator secret to protect; they use this labelled stand-in. Any other
 # environment must set RAMCOVE_BANK_SECRET, or no question bank is issued and no evaluation starts.
 DEMO_BANK_SECRET = b"ramcove demo question-bank secret: simulated, never for a real network"
 

@@ -1,4 +1,4 @@
-"""question banks: the owner's secret questions, one bank per period
+"""question banks: the operator's secret questions, one bank per period
 
 Revision ID: 0006
 Revises: 0005

@@ -6,7 +6,7 @@ King #1, every king moves down one place, and King #5 leaves the queue and is pa
 below King #1 earns one equal share of the profile's miner allocation (20% with five slots), and King #1
 earns its own share plus the share of every empty slot: one king earns 100%, two earn 80/20, three 60/20/20,
 four 40/20/20/20, five 20% each. With no king (only the tuned baseline) the whole allocation is proposed for
-the owner UID, where it is burned, and so is the share of a king who is ineligible or not registered.
+the operator UID, where it is burned, and so is the share of a king who is ineligible or not registered.
 
 The plan is a *recommendation* keyed by hotkey. The chain adapter resolves hotkeys to UIDs at
 publication time; realized emissions depend on consensus and are displayed separately.
@@ -84,7 +84,7 @@ class UidSnapshot:
     block: int
     netuid: int
     hotkey_to_uid: dict[str, int]
-    owner_hotkey: str
+    operator_hotkey: str
 
 
 @dataclass(frozen=True)
@@ -179,12 +179,12 @@ def build_weight_plan(
         for hk, bp in sorted(per_hotkey.items())
     ]
     if burn_bp:
-        owner_uid = snap.hotkey_to_uid.get(snap.owner_hotkey)
-        if owner_uid is None:
-            raise ValueError("owner hotkey is not in the UID snapshot")
-        entries.append(WeightEntry(snap.owner_hotkey, owner_uid, burn_bp * U16_MAX // 10_000, "burn"))
+        operator_uid = snap.hotkey_to_uid.get(snap.operator_hotkey)
+        if operator_uid is None:
+            raise ValueError("operator hotkey is not in the UID snapshot")
+        entries.append(WeightEntry(snap.operator_hotkey, operator_uid, burn_bp * U16_MAX // 10_000, "burn"))
         notes.append(
-            "the allocation with no king, and the share of an unpaid king, is proposed for the owner UID; burn "
+            "the allocation with no king, and the share of an unpaid king, is proposed for the operator UID; burn "
             "behaviour must be verified on the target runtime"
         )
     writer_enabled = burn_bp == 0 or no_winner_mechanism_verified

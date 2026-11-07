@@ -190,7 +190,7 @@ def _lease(conn: Connection, ctx: AppContext, job, worker_id: str, profile, cham
         "lease_seconds": lease_s,
         "champion": champion_payload(conn, champ),
         "simulated": ctx.settings.simulated_chain,
-        # the owner's question bank for the current period: the same questions for every job in it
+        # the operator's question bank for the current period: the same questions for every job in it
         "bank": banks.bank_for_job(conn, ctx, profile),
     }
     w = conn.execute(select(workers).where(workers.c.id == worker_id)).first()

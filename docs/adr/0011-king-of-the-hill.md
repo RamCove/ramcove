@@ -11,7 +11,7 @@ margin (winner-take-all). A champion that was dethroned stopped earning at once,
   beat. The replacement rule, margin and checks are unchanged.
 - A challenger that beats King #1 becomes the new King #1, every king moves down one place, and King #5
   leaves the queue and is no longer paid.
-- Each slot earns 20% of the profile's miner allocation. The share of an empty slot goes to the owner UID,
+- Each slot earns 20% of the profile's miner allocation. The share of an empty slot goes to the operator UID,
   which the chain burns: with only the tuned baseline the whole allocation burns, and with one king 20% is
   paid and 80% burns.
 - A king that is suspended, retired, excluded or not registered at publication keeps its place, and its

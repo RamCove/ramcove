@@ -1,6 +1,6 @@
-"""The owner's question bank: periods, identifiers and seeds. Pure arithmetic, no I/O.
+"""The operator's question bank: periods, identifiers and seeds. Pure arithmetic, no I/O.
 
-The owner platform holds one secret. Each period's seed is an HMAC of that secret with the profile and the
+The operator platform holds one secret. Each period's seed is an HMAC of that secret with the profile and the
 period number, so seeds cannot be guessed ahead of time, yet revealing one period's seed says nothing about
 any other period's.
 """

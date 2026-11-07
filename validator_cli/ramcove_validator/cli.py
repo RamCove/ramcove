@@ -78,7 +78,7 @@ class SimulatedChain:
             d["netuid"],
             d["finalized_block"],
             d["hotkey_to_uid"],
-            d["owner_hotkey"],
+            d["operator_hotkey"],
         )
 
 
@@ -128,7 +128,7 @@ class NetworkChain:
             self.netuid,
             block,
             uids,
-            self.reader.subnet_owner_hotkey(self.netuid),
+            self.reader.subnet_operator_hotkey(self.netuid),
         )
 
 

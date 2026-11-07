@@ -1,4 +1,4 @@
-"""The owner's question bank: periods, seeds and commitments."""
+"""The operator's question bank: periods, seeds and commitments."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -19,20 +19,20 @@ def test_periods_are_seven_days_from_the_epoch():
 
 
 def test_each_period_has_its_own_seed_that_only_the_secret_can_make():
-    a = period_seed(b"owner secret", "p1", 0)
-    assert a == period_seed(b"owner secret", "p1", 0)
-    assert a != period_seed(b"owner secret", "p1", 1)
-    assert a != period_seed(b"owner secret", "p2", 0)
+    a = period_seed(b"operator secret", "p1", 0)
+    assert a == period_seed(b"operator secret", "p1", 0)
+    assert a != period_seed(b"operator secret", "p1", 1)
+    assert a != period_seed(b"operator secret", "p2", 0)
     assert a != period_seed(b"another secret", "p1", 0)
 
 
 def test_a_revealed_seed_rebuilds_the_committed_bank():
-    seed = period_seed(b"owner secret", "p1", 0)
+    seed = period_seed(b"operator secret", "p1", 0)
     committed = build_bank(bank_id("p1", 0), seed, RULE).commitment()
     rebuilt = build_bank(bank_id("p1", 0), seed, RULE)
     assert rebuilt.commitment() == committed
     assert len(rebuilt.screening) == 200 and len(rebuilt.offline) == 4000
-    other = build_bank(bank_id("p1", 1), period_seed(b"owner secret", "p1", 1), RULE)
+    other = build_bank(bank_id("p1", 1), period_seed(b"operator secret", "p1", 1), RULE)
     assert other.commitment() != committed
     assert {i.item_id for i in other.offline}.isdisjoint({i.item_id for i in rebuilt.offline})
 

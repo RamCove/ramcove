@@ -259,7 +259,7 @@ def publish_weight_plan(conn: Connection, ctx: AppContext, profile_id: str) -> d
     plan = build_weight_plan(
         kings,
         {profile_id: 10_000},
-        UidSnapshot(block, ctx.settings.netuid, uids, ctx.owner_hotkey),
+        UidSnapshot(block, ctx.settings.netuid, uids, ctx.operator_hotkey),
         no_winner_mechanism_verified=bool(body_profile.get("no_winner_writer_verified")),
     )
     body = {

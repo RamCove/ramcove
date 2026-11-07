@@ -1,6 +1,6 @@
-"""The whole validator workflow in simulation: the owner evaluates and signs, every validator submits.
+"""The whole validator workflow in simulation: the operator evaluates and signs, every validator submits.
 
-Neither validator here runs an evaluation. Both fetch the owner's signed result, check it, and set the
+Neither validator here runs an evaluation. Both fetch the operator's signed result, check it, and set the
 same weights on the dev chain, keyed to their own UID reads.
 """
 
@@ -31,7 +31,7 @@ def test_the_pinned_development_signer_is_the_services_own_key(ctx):
     assert PINNED_SIGNERS["ramcove-devchain"] == ctx.signer.address
 
 
-def test_every_validator_submits_the_owner_s_result_without_evaluating(ctx):
+def test_every_validator_submits_the_operator_s_result_without_evaluating(ctx):
     control.tick(ctx)
     pin = PINNED_SIGNERS["ramcove-devchain"]
     for uri in VALIDATORS:
@@ -53,8 +53,8 @@ def test_every_validator_submits_the_owner_s_result_without_evaluating(ctx):
             chain.last_weights(ctx.settings.netuid, Keypair.create_from_uri(u).ss58_address)
             for u in VALIDATORS
         ]
-    # only the baseline so far: both validators burn the whole miner allocation to the owner's UID
-    assert all(r is not None and r[1]["dests"] == [uids[ctx.owner_hotkey]] for r in rows)
+    # only the baseline so far: both validators burn the whole miner allocation to the operator's UID
+    assert all(r is not None and r[1]["dests"] == [uids[ctx.operator_hotkey]] for r in rows)
     assert rows[0][1]["weights"] == rows[1][1]["weights"] == [65_535]
 
 

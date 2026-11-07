@@ -30,7 +30,7 @@ def execute(
         champ_bytes = fetch_artifact(champ["artifact_sha256"]) if champ.get("artifact_sha256") else None
         champion = _params(provider.resolve_stack(champ_bytes))
         stage = payload["stage"]
-        # the owner's question bank for this period: every job in the period uses the same questions
+        # the operator's question bank for this period: every job in the period uses the same questions
         if not (payload.get("bank") or {}).get("seed"):
             return {"infra_failure": "no question bank was issued for this period"}
         bank = build_bank(payload["bank"]["bank_id"], payload["bank"]["seed"], profile.question_bank)

@@ -181,8 +181,8 @@ class Deadlines(Frozen):
 
 
 class Deployment(Frozen):
-    """Where this profile version runs. Evaluation is owner-operated: other validators set weights from the
-    owner's signed results (``ramcove_protocol.weight_document``) and run no evaluation."""
+    """Where this profile version runs. Evaluation is operator-run: other validators set weights from the
+    operator's signed results (``ramcove_protocol.weight_document``) and run no evaluation."""
 
     mode: Literal["local", "testnet_operator", "mainnet"]
     reproduce_winners: bool = Field(
@@ -193,7 +193,7 @@ class Deployment(Frozen):
 
 
 class QuestionBankRule(Frozen):
-    """The owner platform's secret question bank, rotated on a fixed schedule.
+    """The operator platform's secret question bank, rotated on a fixed schedule.
 
     Periods start at ``epoch`` plus whole multiples of ``period_days``. The next bank's commitment is published
     at least ``commit_ahead_s`` before its period starts, and a bank's seed is revealed when its period ends.

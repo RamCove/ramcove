@@ -51,13 +51,13 @@ DEMO_IDENTITIES = [
     DemoIdentity(
         "validator-op",
         "//RamCoveDemoValidatorOperator",
-        "RamCove owner-operated validator (demo)",
+        "RamCove operator-run validator (demo)",
         ("validator",),
     ),
     DemoIdentity(
         "validator-weights",
         "//RamCoveDemoValidatorWeights",
-        "Weight validator (demo, sets weights from the owner's signed results)",
+        "Weight validator (demo, sets weights from the operator's signed results)",
         ("validator",),
     ),
     DemoIdentity("reviewer-1", "//RamCoveDemoReviewerOne", "Reviewer One (demo)", ("reviewer",)),
@@ -165,7 +165,7 @@ def seed_base(ctx: AppContext) -> dict:
         conn.execute(
             validators.insert().values(
                 hotkey=op,
-                name="RamCove owner-operated validator (demo): evaluates and publishes signed results",
+                name="RamCove operator-run validator (demo): evaluates and publishes signed results",
                 operator_affiliated=True,
                 independence_group="ramcove-operator",
                 scoring=True,
@@ -201,8 +201,8 @@ def seed_base(ctx: AppContext) -> dict:
         )
         chain = DevChain(SqlDevChainStore(conn))
         chain.produce_blocks(5)
-        chain.store.register(ctx.settings.netuid, ctx.owner_hotkey)  # owner UID 0
-        # both validators need a UID to set weights; the owner's validator evaluates, the other only follows
+        chain.store.register(ctx.settings.netuid, ctx.operator_hotkey)  # operator UID 0
+        # both validators need a UID to set weights; the operator's validator evaluates, the other only follows
         for key in ("miner-ada", "miner-bao", "miner-cyd", "validator-op", "validator-weights"):
             chain.store.register(
                 ctx.settings.netuid, Keypair.create_from_uri(identity(key)[0].uri).ss58_address

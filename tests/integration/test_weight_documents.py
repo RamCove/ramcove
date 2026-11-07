@@ -1,4 +1,4 @@
-"""The owner's signed weight result: issued by the controller, renewed every tempo, served only to validators."""
+"""The operator's signed weight result: issued by the controller, renewed every tempo, served only to validators."""
 
 from __future__ import annotations
 
@@ -64,8 +64,8 @@ def test_the_controller_signs_a_result_any_validator_can_verify(ctx):
             )
             == []
         )
-    # only the tuned baseline so far: no king, so the whole miner allocation goes to the owner's burn hotkey
-    assert doc["shares"] == [{"hotkey": ctx.owner_hotkey, "share_bp": 10_000, "role": "burn"}]
+    # only the tuned baseline so far: no king, so the whole miner allocation goes to the operator's burn hotkey
+    assert doc["shares"] == [{"hotkey": ctx.operator_hotkey, "share_bp": 10_000, "role": "burn"}]
 
 
 def test_a_tampered_document_fails_the_signature_check(ctx):
@@ -135,7 +135,7 @@ def test_only_validators_can_read_the_result(ctx):
     assert error_code(client.get(url, headers=other_path)) == (401, "bad_signature")
     forged = signed_headers(ctx, VALIDATOR) | {"x-ramcove-hotkey": miner.ss58_address}
     assert error_code(client.get(url, headers=forged)) == (401, "bad_signature")
-    # a validator: both the owner-operated one and one that only sets weights
+    # a validator: both the operator-run one and one that only sets weights
     for uri in ("//RamCoveDemoValidatorOperator", "//RamCoveDemoValidatorWeights"):
         r = client.get(url, headers=signed_headers(ctx, Keypair.create_from_uri(uri)))
         assert r.status_code == 200 and r.json()["document"]["schema"] == "ramcove.weight_document/1"

@@ -76,7 +76,7 @@ def status(ctx: AppContext = Depends(get_ctx)) -> dict:
 
 @router.get("/question-banks")
 def question_banks(ctx: AppContext = Depends(get_ctx)) -> dict:
-    """Commitments of the owner's question banks, and the seeds of banks whose period has ended."""
+    """Commitments of the operator's question banks, and the seeds of banks whose period has ended."""
     return public.question_banks(ctx)
 
 
@@ -98,8 +98,8 @@ def champion_artifact(version: int, ctx: AppContext = Depends(get_ctx)) -> Respo
 
 @router.get("/weights/latest", tags=["validators"])
 def weights_latest(ctx: AppContext = Depends(get_ctx), _validator: str = Depends(validator_reader)) -> dict:
-    """The owner's signed weight result, served only to validators: each read is signed with the validator's
-    hotkey, which must hold a validator permit. Validators check the owner's signature against the pinned
+    """The operator's signed weight result, served only to validators: each read is signed with the validator's
+    hotkey, which must hold a validator permit. Validators check the operator's signature against the pinned
     signer, map the hotkeys to UIDs from their own chain reads, and submit the weights. Renewed every tempo."""
     with tx(ctx.engine) as conn:
         signed = weight_documents.latest_signed(conn, ctx)

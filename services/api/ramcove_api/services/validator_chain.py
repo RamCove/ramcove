@@ -32,7 +32,7 @@ def chain_view(ctx: AppContext) -> dict:
             "netuid": ctx.settings.netuid,
             "finalized_block": block,
             "hotkey_to_uid": uids,
-            "owner_hotkey": ctx.owner_hotkey,
+            "operator_hotkey": ctx.operator_hotkey,
             "simulated": True,
         }
 

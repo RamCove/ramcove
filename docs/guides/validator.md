@@ -25,7 +25,7 @@ Each cycle, every 30 seconds by default, the program:
    signer named by the server it fetched from.
 3. Checks that the result is for this chain (genesis hash) and this subnet, and still valid at the finalized
    head. A result is valid for two tempos and the operator renews it every tempo.
-4. Checks that the unpaid share burns to the subnet owner's hotkey.
+4. Checks that the unpaid share burns to the subnet operator's hotkey.
 5. Maps the hotkeys in the result to UIDs from its own chain read. A hotkey that is not registered has its
    share moved to the burn hotkey.
 6. Submits the weights, and resubmits an unchanged result once a tempo so the validator stays active.

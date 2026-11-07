@@ -8,7 +8,7 @@ GPU time is accounted in centi-GPU-hours with the planning run lengths of Append
 (engine start, warm-up, an 8-minute window, drain) is 0.36 h, the short-request control 0.31 h, the multi-turn
 run 0.56 h, the soak 1 h. Screening is 10 minutes of GPU time.
 
-Questions come from the owner's question bank for the period (``bank.py``): every evaluation in a period
+Questions come from the operator's question bank for the period (``bank.py``): every evaluation in a period
 answers the same screening and quality questions, the champion answers each bank once per worker, and each
 capacity reading mixes the bank's traffic with its own drand seed.
 """
@@ -408,7 +408,7 @@ def evaluate(
     cached = _cached_answers(champion_calibration, bank)
     fresh_answers = None if cached else champion_answers(champion, bank, on_progress)
     champ = unpack_outcomes((cached or fresh_answers)["offline"], len(items))
-    # the frozen reference's answers ship with the bank: the owner computes them once per period
+    # the frozen reference's answers ship with the bank: the operator computes them once per period
     ref = _outcomes(REFERENCE, items, bank.answer_seed)
     groups = POSITIONS + ["general"]
     vs_ch, vs_ref, acc = [], [], {}

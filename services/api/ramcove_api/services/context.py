@@ -67,7 +67,7 @@ class AppContext:
     artifacts: ArtifactStore
 
     @property
-    def owner_hotkey(self) -> str:
+    def operator_hotkey(self) -> str:
         return Keypair.create_from_uri(DEMO_OWNER_HOTKEY_URI).ss58_address
 
     def chain(self, conn: Connection) -> DevChain:

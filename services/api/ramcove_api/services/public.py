@@ -189,7 +189,7 @@ def overview(ctx: AppContext) -> dict:
                 **champion_measurement(conn, champ),
                 "explain": (
                     "No miner holds the crown yet: version 0 is the tuned baseline and earns "
-                    "nothing. Until a miner wins, the miner allocation goes to the owner UID (burn)."
+                    "nothing. Until a miner wins, the miner allocation goes to the operator UID (burn)."
                     if champ.submission_id is None
                     else "King of the hill: the champion is King #1. Each king below it earns 20% of this "
                     "profile's miner allocation while it stays eligible, and King #1 earns the rest: its own "
@@ -356,8 +356,8 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
         r = conn.execute(select(submissions).where(submissions.c.id == sub_id)).first()
         if r is None:
             return {}
-        owner = viewer == r.hotkey
-        privileged = owner or bool({"operator", "reviewer"} & roles)
+        is_author = viewer == r.hotkey
+        privileged = is_author or bool({"operator", "reviewer"} & roles)
         art = conn.execute(select(artifacts).where(artifacts.c.sha256 == r.artifact_sha256)).first()
         js = conn.execute(
             select(jobs).where(jobs.c.submission_id == sub_id).order_by(jobs.c.created_at)

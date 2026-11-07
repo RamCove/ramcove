@@ -1,6 +1,6 @@
-"""The owner's signed weight result, re-issued every tempo for validators to submit.
+"""The operator's signed weight result, re-issued every tempo for validators to submit.
 
-The latest weight plan is the owner's evaluation outcome. This module signs a weight document built from
+The latest weight plan is the operator's evaluation outcome. This module signs a weight document built from
 it, valid for two tempos, and replaces it when the plan changes or less than a tempo of validity is left.
 Validators fetch it from ``GET /v1/weights/latest``, which serves it only to validators
 (``validator_access``); none of them needs to evaluate miners.
@@ -47,7 +47,7 @@ def ensure_weight_document(conn: Connection, ctx: AppContext, profile_id: str) -
         netuid=plan.body["netuid"],
         network=ctx.settings.network,
         genesis_hash=chain.genesis_hash(),
-        burn_hotkey=ctx.owner_hotkey,
+        burn_hotkey=ctx.operator_hotkey,
         issued_block=head,
         plan_id=plan.id,
         rule_hash=profile.rule_hash(),

@@ -83,7 +83,7 @@ class SubstrateReader:
         }
         return head.number, {hotkey_of[uid] for uid, ok in enumerate(permits) if ok and uid in hotkey_of}
 
-    def subnet_owner_hotkey(self, netuid: int) -> str:
+    def subnet_operator_hotkey(self, netuid: int) -> str:
         head = self.finalized_head()
         return str(
             self._s.query("SubtensorModule", "SubnetOwnerHotkey", [netuid], block_hash=head.hash).value

@@ -1,4 +1,4 @@
-"""The owner platform's question banks.
+"""The operator platform's question banks.
 
 One secret bank per profile and period. Its commitment is recorded in the public audit log (anchored on-chain
 with the log) at least a day before the period starts; validators receive the period seed with each job in the
@@ -24,7 +24,7 @@ from .context import AppContext, ServiceError
 def _secret(ctx: AppContext) -> bytes:
     if not ctx.settings.bank_secret:
         raise ServiceError(
-            "no_bank_secret", "the owner's question-bank secret is not configured; no bank can be issued", 503
+            "no_bank_secret", "the operator's question-bank secret is not configured; no bank can be issued", 503
         )
     return ctx.settings.bank_secret
 
@@ -60,7 +60,7 @@ def ensure_banks(
         )
         audit.append(
             conn,
-            "owner",
+            "operator",
             "question_bank_committed",
             "question_bank",
             bid,
@@ -82,7 +82,7 @@ def ensure_banks(
             .values(revealed_seed=seed, revealed_at=now())
         )
         audit.append(
-            conn, "owner", "question_bank_revealed", "question_bank", row.bank_id, {"seed": seed}, public=True
+            conn, "operator", "question_bank_revealed", "question_bank", row.bank_id, {"seed": seed}, public=True
         )
         revealed.append(row.bank_id)
     return {"committed": committed, "revealed": revealed}

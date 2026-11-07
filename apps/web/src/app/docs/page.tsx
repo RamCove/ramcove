@@ -315,7 +315,7 @@ uv run ramcove-miner status --submission sub_...`}
               <li>
                 It maps hotkeys to UIDs from its own chain read and submits the
                 weights: 20% to each king below King #1 and the rest to King
-                #1, or everything burned to the subnet owner while no king
+                #1, or everything burned to the subnet operator while no king
                 exists. If anything is missing or wrong, it submits nothing.
               </li>
               <li>

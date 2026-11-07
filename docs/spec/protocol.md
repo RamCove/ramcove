@@ -213,7 +213,7 @@ submission with a changed artifact and fresh tests; readings are never pooled ac
   incumbent stays.
 - Rewards follow the hotkey, resolved to a UID at each weight publication, so a reused UID number never
   redirects a reward.
-- With only the tuned baseline, the whole allocation is proposed for the owner UID, which the chain burns,
+- With only the tuned baseline, the whole allocation is proposed for the operator UID, which the chain burns,
   and so is the share of an ineligible or unregistered king. A plan with any burn keeps the writer disabled
   until that mechanism is verified on a testnet; a plan that pays every share to kings does not need it.
 *Where: `ramcove_protocol.weights`, `ramcove_api.services.settlement`.*
@@ -231,7 +231,7 @@ submission with a changed artifact and fresh tests; readings are never pooled ac
   `ramcove_api.services.validator_access`.*
 - Every validator, the operator's included, submits weights with `ramcove-validator`. It checks the signature
   against the operator key pinned per network, the chain, netuid and window, and that the burn goes to the
-  subnet owner. It maps hotkeys to UIDs from its own chain read and submits; anything missing or wrong means
+  subnet operator. It maps hotkeys to UIDs from its own chain read and submits; anything missing or wrong means
   no submission. Validators other than the operator rely on the operator's scores and do not re-run evaluations.
   *Where: `ramcove_validator`.*
 - Signatures prove authorship and integrity, never honest measurement. The replay inputs are published so

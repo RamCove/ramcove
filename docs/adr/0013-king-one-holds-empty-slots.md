@@ -10,7 +10,7 @@ was fully paid only once five kings existed.
 - Each king below King #1 earns one equal share, 20% of the profile's miner allocation.
 - King #1, the current champion, earns the rest: its own 20%, the share of every empty slot and any rounding
   remainder. As the queue fills the shares are 100%; 80/20; 60/20/20; 40/20/20/20; and 20% each.
-- With only the tuned baseline there is no king, and the whole allocation is proposed for the owner UID,
+- With only the tuned baseline there is no king, and the whole allocation is proposed for the operator UID,
   which the chain burns. A king that is suspended, retired, excluded or not registered keeps its place and its
   share burns, as before; when that king is King #1, the empty slots' shares burn with it.
 - One pure function, `slot_shares` in `ramcove_protocol.weights`, gives each slot's share. The weight plan,

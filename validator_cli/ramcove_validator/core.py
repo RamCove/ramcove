@@ -40,7 +40,7 @@ class ChainView:
     netuid: int
     finalized_block: int
     hotkey_to_uid: dict[str, int]
-    owner_hotkey: str
+    operator_hotkey: str
 
 
 class Source(Protocol):
@@ -117,9 +117,9 @@ def run_cycle(
     )
     if problems:
         return Outcome("refused", "the result does not fit this chain", {"problems": problems})
-    if doc["burn_hotkey"] != view.owner_hotkey:
+    if doc["burn_hotkey"] != view.operator_hotkey:
         return Outcome(
-            "refused", "the burn hotkey is not this subnet's owner", {"burn_hotkey": doc["burn_hotkey"]}
+            "refused", "the burn hotkey is not this subnet's operator", {"burn_hotkey": doc["burn_hotkey"]}
         )
     if submitter.hotkey not in view.hotkey_to_uid:
         return Outcome("refused", "this validator's hotkey is not registered on the subnet", {})

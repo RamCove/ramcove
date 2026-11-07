@@ -277,7 +277,7 @@ export default async function CompetitionPage() {
 
         <Card
           title="Question bank"
-          subtitle={`The owner's secret questions, a new bank every ${qb?.rule.period_days ?? 7} days. Validators use them; they do not write them.`}
+          subtitle={`The operator's secret questions, a new bank every ${qb?.rule.period_days ?? 7} days. Validators use them; they do not write them.`}
         >
           {qb && qb.banks.length > 0 ? (
             <>
@@ -559,7 +559,7 @@ export default async function CompetitionPage() {
             </tr>
           </Table>
           <p className="mt-3 text-[12px] leading-relaxed text-muted">
-            Submitting is free: the owner runs the evaluation workers and bears
+            Submitting is free: the operator runs the evaluation workers and bears
             the GPU time. Joining the queue needs a hotkey registered on the
             subnet, and each hotkey and lineage has one active submission at a
             time.
@@ -568,12 +568,12 @@ export default async function CompetitionPage() {
 
         <Card
           title="Weight result"
-          subtitle="Deterministic from the king queue: each king below King #1 earns 20% of the miner allocation and King #1 earns the rest, including the share of every empty slot. With no king, and for an ineligible king, the share goes to the owner UID to be burned."
+          subtitle="Deterministic from the king queue: each king below King #1 earns 20% of the miner allocation and King #1 earns the rest, including the share of every empty slot. With no king, and for an ineligible king, the share goes to the operator UID to be burned."
         >
           {data.weight_plan ? (
             <>
               <p className="text-[14px] leading-relaxed text-muted">
-                Every tempo the owner signs the weights by hotkey and serves
+                Every tempo the operator signs the weights by hotkey and serves
                 them only to validators, who read them with a request signed by
                 their validator hotkey and set their weights from them. The
                 weights are not published on this site.
@@ -593,7 +593,7 @@ export default async function CompetitionPage() {
                 ))}
                 <p className="text-[12px] leading-relaxed text-muted">
                   Chain consensus and realized emissions can differ from a
-                  recommended vector. The champion never receives the owner or
+                  recommended vector. The champion never receives the operator or
                   validator shares.
                 </p>
               </div>

@@ -1,6 +1,6 @@
 """A period's question bank, built from its seed.
 
-The owner platform builds one secret bank per period (7 days in the first profile): the screening questions,
+The operator platform builds one secret bank per period (7 days in the first profile): the screening questions,
 the offline quality questions and the traffic scripts the capacity readings play. Before the period starts it
 publishes the bank's commitment, the hash of this module's manifest. Validators receive the period seed when
 they take work in the period, so every evaluation in it answers the same questions; each capacity reading
