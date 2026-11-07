@@ -1,0 +1,1027 @@
+{
+ "taken_at": "2026-09-22T02:18:55.549Z",
+ "source": "public routes of the local demo simulation at 127.0.0.1:8797",
+ "responses": {
+  "/v1/meta": {
+   "product": "RamCove",
+   "tagline": "More AI. Same GPU.",
+   "env": "demo",
+   "network": "ramcove-devchain",
+   "simulated_chain": true,
+   "chain_writes_enabled": false,
+   "demo_features": true,
+   "notice": "Simulation mode: the chain, beacon and GPU workers are simulated, and every number they produce is labelled."
+  },
+  "/v1/overview": {
+   "profile": {
+    "id": "ramcove-p1-h100sxm-qwen38-27b-fp8",
+    "version": "1.0.0",
+    "title": "H100 SXM 80 GB · Qwen3.8-27B-FP8 · vLLM v0.29.0",
+    "rule_hash": "60f0e93681500730d646f707f25d285f254c0e0fb231183d4eeb5755b33eb2d8",
+    "measured": false,
+    "deployment_mode": "local"
+   },
+   "champion": {
+    "version": 1,
+    "author": "5DhXsn…iRSj",
+    "is_baseline": false,
+    "status": "current",
+    "capacity_milli_rps": 733,
+    "capacity_measured": true,
+    "bound_gain_ppm": 383505,
+    "explain": "King of the hill: the champion is King #1. Each king below it earns 20% of this profile's miner allocation while it stays eligible, and King #1 earns the rest: its own 20% plus the share of every empty slot."
+   },
+   "champion_history": [
+    {
+     "version": 0,
+     "author": null,
+     "status": "superseded",
+     "capacity_milli_rps": 515,
+     "capacity_measured": true,
+     "bound_gain_ppm": null,
+     "promoted_at": "2026-09-22T02:17:10.251983Z",
+     "simulated": true
+    },
+    {
+     "version": 1,
+     "author": "5DhXsn…iRSj",
+     "status": "current",
+     "capacity_milli_rps": 733,
+     "capacity_measured": true,
+     "bound_gain_ppm": 383505,
+     "promoted_at": "2026-09-22T02:17:41.108672Z",
+     "simulated": true
+    }
+   ],
+   "queue": {
+    "counts_by_state": {
+     "promoted": 1,
+     "not_promoted": 2
+    },
+    "admitted_active": 0,
+    "waiting_list": 0
+   },
+   "capacity": {
+    "workers_ready": 2,
+    "workers_total": 2,
+    "committed_centi_gpu_hours": 0,
+    "capacity_centi_gpu_hours": 53760,
+    "envelope_per_admission_centi": 241,
+    "intake_paused": false,
+    "reason": "capacity reserved",
+    "horizon_hours": 336,
+    "accepting_submissions": true
+   },
+   "chain": {
+    "network": "ramcove-devchain",
+    "finalized_number": 49,
+    "finalized_hash": "0x9cbc70217cb33e020ce3504b49c93fb3828e0378a12b98fe84a5cb256d8ad1e7",
+    "genesis_hash": "0x0000000000000000000000000000000000000000000000000000000000000001",
+    "simulated": true,
+    "observed_at": "2026-09-22T02:18:34.899774Z"
+   },
+   "incidents": [],
+   "meta": {
+    "product": "RamCove",
+    "tagline": "More AI. Same GPU.",
+    "env": "demo",
+    "network": "ramcove-devchain",
+    "simulated_chain": true,
+    "chain_writes_enabled": false,
+    "demo_features": true,
+    "notice": "Simulation mode: the chain, beacon and GPU workers are simulated, and every number they produce is labelled."
+   },
+   "submission_fee": null
+  },
+  "/v1/dashboard": {
+   "profile": {
+    "id": "ramcove-p1-h100sxm-qwen38-27b-fp8",
+    "version": "1.0.0",
+    "title": "H100 SXM 80 GB · Qwen3.8-27B-FP8 · vLLM v0.29.0"
+   },
+   "champion": {
+    "version": 1,
+    "author": "5DhXsn…iRSj",
+    "is_baseline": false,
+    "capacity_milli_rps": 733,
+    "bound_gain_ppm": 383505,
+    "promoted_at": "2026-09-22T02:17:41.108672Z"
+   },
+   "counts": {
+    "in_progress": 0,
+    "waiting": 0,
+    "promoted": 1,
+    "rejected": 2,
+    "closed": 0
+   },
+   "total": 3,
+   "items": [
+    {
+     "submission_id": "sub_01m33eegk2k3t4ydhp6s",
+     "hotkey": "5FjfVQ…xEai",
+     "lineage": "native-paged-kv",
+     "method": "A CUDA kernel packs KV blocks tightly so more tokens fit in the same budget. Native code, so a winner goes to a person before promotion.",
+     "mechanism": "allocation",
+     "trusted_fixture": "native-paged-kv-kernel",
+     "state": "not_promoted",
+     "state_label": "Did not replace the champion",
+     "group": "rejected",
+     "current_stage": null,
+     "first_gain_ppm": 29177,
+     "bound_gain_ppm": 29177,
+     "outcome": {
+      "code": "margin_not_cleared",
+      "summary": "Not a winner: gain 2.92% does not exceed the 5.00% margin"
+     },
+     "created_at": "2026-09-22T02:17:19.695829Z",
+     "updated_at": "2026-09-22T02:17:58.775858Z"
+    },
+    {
+     "submission_id": "sub_01m33eefkwwc8rgwbs26",
+     "hotkey": "5DhZhA…FsoF",
+     "lineage": "evict-quarter",
+     "method": "Keeps only the most attended quarter of cached tokens.",
+     "mechanism": "retention",
+     "trusted_fixture": "evict-quarter",
+     "state": "not_promoted",
+     "state_label": "Did not replace the champion",
+     "group": "rejected",
+     "current_stage": null,
+     "first_gain_ppm": null,
+     "bound_gain_ppm": null,
+     "outcome": {
+      "code": "quality_failed",
+      "summary": "Offline quality failed; capacity was not measured. overall: lower bound -7.32 pts vs champion is not above -2.00; position_early: lower bound -21.32 pts vs champion is not above -3.00; position_middle: lower bound -7.62 pts vs champion is not above -3.00; overall: lower bound -7.51 pts vs fixed quality reference is not above -3.00; position_early: lower bound -21.59 pts vs fixed quality reference is not above -3.00; position_middle: lower bound -7"
+     },
+     "created_at": "2026-09-22T02:17:18.695821Z",
+     "updated_at": "2026-09-22T02:17:56.811302Z"
+    },
+    {
+     "submission_id": "sub_01m33eee6mwak4peyf40",
+     "hotkey": "5DhXsn…iRSj",
+     "lineage": "frag-allocator",
+     "method": "Allocates KV blocks to reduce fragmentation so more tokens fit in the same budget.",
+     "mechanism": "allocation",
+     "trusted_fixture": "fragmentation-aware-allocator",
+     "state": "promoted",
+     "state_label": "Champion",
+     "group": "promoted",
+     "current_stage": null,
+     "first_gain_ppm": 383505,
+     "bound_gain_ppm": 383505,
+     "outcome": {
+      "code": "promoted",
+      "summary": "Promoted to champion version 1."
+     },
+     "created_at": "2026-09-22T02:17:17.239583Z",
+     "updated_at": "2026-09-22T02:17:41.193923Z"
+    }
+   ],
+   "rejection_reasons": [
+    {
+     "code": "margin_not_cleared",
+     "count": 1,
+     "example": "Not a winner: gain 2.92% does not exceed the 5.00% margin"
+    },
+    {
+     "code": "quality_failed",
+     "count": 1,
+     "example": "Offline quality failed; capacity was not measured. overall: lower bound -7.32 pts vs champion is not above -2.00; position_early: lower bound -21.32 pts vs champion is not above -3.00; position_middle: lower bound -7.62 pts vs champion is not above -3.00; overall: lower bound -7.51 pts vs fixed quality reference is not above -3.00; position_early: lower bound -21.59 pts vs fixed quality reference is not above -3.00; position_middle: lower bound -7"
+    }
+   ],
+   "miners": [
+    {
+     "hotkey": "5DhXsn…iRSj",
+     "submissions": 1,
+     "promoted": 1,
+     "rejected": 0,
+     "best_bound_gain_ppm": 383505,
+     "is_champion": true
+    },
+    {
+     "hotkey": "5FjfVQ…xEai",
+     "submissions": 1,
+     "promoted": 0,
+     "rejected": 1,
+     "best_bound_gain_ppm": 29177,
+     "is_champion": false
+    },
+    {
+     "hotkey": "5DhZhA…FsoF",
+     "submissions": 1,
+     "promoted": 0,
+     "rejected": 1,
+     "best_bound_gain_ppm": null,
+     "is_champion": false
+    }
+   ],
+   "simulated": true,
+   "generated_at": "2026-09-22T02:18:55.118775Z"
+  },
+  "/v1/profile": {
+   "profile": {
+    "schema": "ramcove.profile/1",
+    "profile_id": "ramcove-p1-h100sxm-qwen38-27b-fp8",
+    "version": "1.0.0",
+    "title": "H100 SXM 80 GB · Qwen3.8-27B-FP8 · vLLM v0.29.0",
+    "model": {
+     "repo": "Qwen/Qwen3.8-27B-FP8",
+     "revision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
+     "license": "Apache-2.0",
+     "shard_sha256": []
+    },
+    "engine": {
+     "repo": "vllm-project/vllm",
+     "tag": "v0.29.0",
+     "commit": "98dff2a81d747d1dba01a47f939f48c3526d4206",
+     "image_digest": null,
+     "allowed_paths": [
+      "vllm/v1/core/*",
+      "vllm/v1/core/**",
+      "vllm/v1/attention/**",
+      "vllm/v1/kv_offload/**"
+     ],
+     "forbidden_paths": [
+      "vllm/model_executor/models/**",
+      "vllm/entrypoints/**",
+      "tests/**"
+     ]
+    },
+    "hardware": {
+     "gpu": "NVIDIA H100 SXM 80GB (whole device, no MIG)",
+     "gpu_count": 1,
+     "cpu_cores": 16,
+     "vm_ram_gib": 64,
+     "swap": false,
+     "network": "none",
+     "gpu_ceiling_margin_mib": 1536,
+     "isolation": "hardware VM with VFIO whole-GPU passthrough; trusted host-side measurement"
+    },
+    "workloads": [
+     "P-mem-v1",
+     "P-live-v1",
+     "P-ctl-v1"
+    ],
+    "replacement": {
+     "delta_ppm": 50000,
+     "clear_win_ppm": 90000,
+     "grid_step_ppm": 30000,
+     "grid_min_steps": -8,
+     "grid_max_steps": 16,
+     "calibrated": false
+    },
+    "quality": {
+     "reference_id": "ramcove-quality-ref-p1-v1 (tuned vLLM v0.29.0, 16-bit KV cache, frozen)",
+     "vs_champion_margin_bp": 200,
+     "vs_champion_stratum_margin_bp": 300,
+     "vs_reference_margin_bp": 300,
+     "absolute_min_accuracy_bp": {
+      "general": 8500,
+      "overall": 8500,
+      "position_late": 8000,
+      "position_early": 8000,
+      "position_middle": 8000
+     },
+     "length_ratio_vs_reference_bp": 9000
+    },
+    "latency": {
+     "ttft_base_ms": 1000,
+     "ttft_per_1k_prompt_ms": 100,
+     "tpot_mean_ms": 100,
+     "stall_ms": 2000,
+     "e2e_per_output_token_ms": 150,
+     "deadline_ms": 60000,
+     "attainment_bp": 9500,
+     "band_attainment_bp": 9000,
+     "max_error_bp": 50,
+     "drift_q4_over_q2_bp": 12500
+    },
+    "envelope": {
+     "screen": 17,
+     "evaluation": 224,
+     "winner_checks": 357,
+     "recalibration_on_promotion": 651,
+     "champion_answers_per_bank": 75
+    },
+    "deadlines": {
+     "invitation_ttl_s": 86400,
+     "screen_start_target_s": 86400,
+     "lease_screen_s": 7200,
+     "lease_full_s": 86400,
+     "lease_reproduce_s": 28800,
+     "max_lease_retries": 1,
+     "quorum_wait_s": 604800,
+     "max_quorum_reschedules": 1,
+     "review_s": 1209600,
+     "review_extension_s": 1209600,
+     "registration_grace_s": 1209600,
+     "upload_hold_s": 259200
+    },
+    "question_bank": {
+     "period_days": 7,
+     "epoch": "2026-09-21T00:00:00Z",
+     "commit_ahead_s": 86400,
+     "screening_long": 150,
+     "screening_general": 50,
+     "offline_long": 3200,
+     "offline_general": 800
+    },
+    "plive_rate_bp": 9000,
+    "archive_max_bytes": 20971520,
+    "archive_max_unpacked_bytes": 83886080,
+    "archive_max_entries": 2000,
+    "allowed_licenses": [
+     "Apache-2.0",
+     "MIT",
+     "BSD-3-Clause"
+    ],
+    "measured": false,
+    "no_winner_writer_verified": false,
+    "deployment": {
+     "mode": "local",
+     "reproduce_winners": false
+    }
+   },
+   "rule_hash": "60f0e93681500730d646f707f25d285f254c0e0fb231183d4eeb5755b33eb2d8",
+   "champion": {
+    "version": 1,
+    "author": "5DhXsn…iRSj",
+    "artifact_sha256": "154850bfc9d9d808736a2a2a8eec41c56c08406ea74cf69459079e5c8a04faee",
+    "attribution": {
+     "note": "Champion is the complete stack actually tested; earlier components are not assumed to be included unless present in this artifact.",
+     "components": [
+      {
+       "hotkey": "5DhXsnMWCKUHbLxgDdmkKWnLQDn6WmrxMFtcrLCwmT41iRSj",
+       "method": "Allocates KV blocks to reduce fragmentation so more tokens fit in the same budget.",
+       "lineage": "frag-allocator",
+       "artifact_sha256": "154850bfc9d9d808736a2a2a8eec41c56c08406ea74cf69459079e5c8a04faee"
+      }
+     ]
+    },
+    "status": "current",
+    "capacity_milli_rps": 733,
+    "capacity_measured": true,
+    "promoted_at": "2026-09-22T02:17:41.108672Z",
+    "bound_gain_ppm": 383505
+   },
+   "weight_plan": {
+    "schema": "ramcove.weight_plan/2",
+    "snapshot_block": 17,
+    "champion_version": 1,
+    "no_winner": false,
+    "notes": [],
+    "writer_enabled": false,
+    "status": "proposed_not_submitted",
+    "simulated": true
+   },
+   "values_are": "provisional planning values until a calibration on the profile's hardware"
+  },
+  "/v1/status": {
+   "profile": "ramcove-p1-h100sxm-qwen38-27b-fp8",
+   "workers": [
+    {
+     "id": "w-op-2",
+     "online": true,
+     "safe_and_ready": true,
+     "provider": "simulated-trusted-fixtures",
+     "untrusted_code_isolation": false
+    },
+    {
+     "id": "w-op-1",
+     "online": true,
+     "safe_and_ready": true,
+     "provider": "simulated-trusted-fixtures",
+     "untrusted_code_isolation": false
+    }
+   ],
+   "expired_leases_waiting_for_sweep": 0,
+   "chain": {
+    "finalized_number": 49,
+    "simulated": true,
+    "observed_at": "2026-09-22T02:18:34.899774Z"
+   },
+   "incidents": [],
+   "meta": {
+    "product": "RamCove",
+    "tagline": "More AI. Same GPU.",
+    "env": "demo",
+    "network": "ramcove-devchain",
+    "simulated_chain": true,
+    "chain_writes_enabled": false,
+    "demo_features": true,
+    "notice": "Simulation mode: the chain, beacon and GPU workers are simulated, and every number they produce is labelled."
+   }
+  },
+  "/v1/question-banks": {
+   "rule": {
+    "period_days": 7,
+    "epoch": "2026-09-21T00:00:00Z",
+    "commit_ahead_s": 86400,
+    "screening_long": 150,
+    "screening_general": 50,
+    "offline_long": 3200,
+    "offline_general": 800
+   },
+   "banks": [
+    {
+     "bank_id": "ramcove-p1-h100sxm-qwen38-27b-fp8:bank:0",
+     "period_index": 0,
+     "starts_at": "2026-09-21T00:00:00Z",
+     "ends_at": "2026-09-28T00:00:00Z",
+     "commitment": "3cde6a15cdddbbcbce59a61840e58b1eb491b12f764e70b4f8e4b34c6f3db40f",
+     "committed_at": "2026-09-22T02:17:17.700693Z",
+     "status": "current",
+     "revealed_seed": null
+    }
+   ]
+  },
+  "/v1/queue?kind=admitted": {
+   "kind": "admitted",
+   "items": [],
+   "next_cursor": null,
+   "note": "Admissions are ordered by their admission block and index. Workers may run different submissions at the same time; promotion still follows admission order, so a single rank across stages would be misleading."
+  },
+  "/v1/queue?kind=waiting": {
+   "kind": "waiting",
+   "items": [],
+   "next_cursor": null,
+   "note": "Admissions are ordered by their admission block and index. Workers may run different submissions at the same time; promotion still follows admission order, so a single rank across stages would be misleading."
+  },
+  "/v1/queue?kind=history": {
+   "kind": "history",
+   "items": [
+    {
+     "submission_id": "sub_01m33eegk2k3t4ydhp6s",
+     "hotkey": "5FjfVQ…xEai",
+     "lineage": "native-paged-kv",
+     "state": "not_promoted",
+     "state_label": "Did not replace the champion",
+     "admission_key": [
+      14,
+      0
+     ],
+     "admitted_at": "2026-09-22T02:17:20.601087Z",
+     "updated_at": "2026-09-22T02:17:58.775858Z",
+     "current_stage": null,
+     "first_gain_ppm": 29177,
+     "bound_gain_ppm": 29177,
+     "outcome": {
+      "code": "margin_not_cleared",
+      "summary": "Not a winner: gain 2.92% does not exceed the 5.00% margin"
+     }
+    },
+    {
+     "submission_id": "sub_01m33eefkwwc8rgwbs26",
+     "hotkey": "5DhZhA…FsoF",
+     "lineage": "evict-quarter",
+     "state": "not_promoted",
+     "state_label": "Did not replace the champion",
+     "admission_key": [
+      10,
+      0
+     ],
+     "admitted_at": "2026-09-22T02:17:19.168589Z",
+     "updated_at": "2026-09-22T02:17:56.811302Z",
+     "current_stage": null,
+     "first_gain_ppm": null,
+     "bound_gain_ppm": null,
+     "outcome": {
+      "code": "quality_failed",
+      "summary": "Offline quality failed; capacity was not measured. overall: lower bound -7.32 pts vs champion is not above -2.00; position_early: lower bound -21.32 pts vs champion is not above -3.00; position_middle: lower bound -7.62 pts vs champion is not above -3.00; overall: lower bound -7.51 pts vs fixed quality reference is not above -3.00; position_early: lower bound -21.59 pts vs fixed quality reference is not above -3.00; position_middle: lower bound -7"
+     }
+    },
+    {
+     "submission_id": "sub_01m33eee6mwak4peyf40",
+     "hotkey": "5DhXsn…iRSj",
+     "lineage": "frag-allocator",
+     "state": "promoted",
+     "state_label": "Champion",
+     "admission_key": [
+      6,
+      0
+     ],
+     "admitted_at": "2026-09-22T02:17:18.318013Z",
+     "updated_at": "2026-09-22T02:17:41.193923Z",
+     "current_stage": null,
+     "first_gain_ppm": 383505,
+     "bound_gain_ppm": 383505,
+     "outcome": {
+      "code": "promoted",
+      "summary": "Promoted to champion version 1."
+     }
+    }
+   ],
+   "next_cursor": null,
+   "note": "Admissions are ordered by their admission block and index. Workers may run different submissions at the same time; promotion still follows admission order, so a single rank across stages would be misleading."
+  },
+  "/v1/submissions/sub_01m33eegk2k3t4ydhp6s": {
+   "submission_id": "sub_01m33eegk2k3t4ydhp6s",
+   "state": "not_promoted",
+   "state_label": "Did not replace the champion",
+   "hotkey": "5FjfVQ…xEai",
+   "lineage": "native-paged-kv",
+   "profile_id": "ramcove-p1-h100sxm-qwen38-27b-fp8",
+   "profile_version": "1.0.0",
+   "rule_hash": "60f0e93681500730d646f707f25d285f254c0e0fb231183d4eeb5755b33eb2d8",
+   "support_ref": "RM-VKPW-PQ2K",
+   "created_at": "2026-09-22T02:17:19.695829Z",
+   "updated_at": "2026-09-22T02:17:58.775858Z",
+   "admission_key": [
+    14,
+    0
+   ],
+   "admitted_at": "2026-09-22T02:17:20.601087Z",
+   "compared_champion_version": 1,
+   "current_champion_version": 1,
+   "first_gain_ppm": 29177,
+   "bound_gain_ppm": 29177,
+   "margin_ppm": 50000,
+   "clear_win_ppm": 90000,
+   "outcome": {
+    "code": "margin_not_cleared",
+    "summary": "Not a winner: gain 2.92% does not exceed the 5.00% margin"
+   },
+   "method": "A CUDA kernel packs KV blocks tightly so more tokens fit in the same budget. Native code, so a winner goes to a person before promotion.",
+   "mechanism": "allocation",
+   "trusted_fixture": "native-paged-kv-kernel",
+   "changed_paths": null,
+   "artifact_sha256": null,
+   "blocking_submissions": [],
+   "timeline": [
+    {
+     "stage": "screen",
+     "status": "done",
+     "worker": "w-op-1",
+     "champion_version": 1,
+     "attempts": 1,
+     "created_at": "2026-09-22T02:17:20.472553Z",
+     "updated_at": "2026-09-22T02:17:57.319141Z",
+     "lease_expires_at": "2026-09-22T04:17:57.147426Z",
+     "gpu_centi_used": 17
+    },
+    {
+     "stage": "full",
+     "status": "done",
+     "worker": "w-op-2",
+     "champion_version": 1,
+     "attempts": 1,
+     "created_at": "2026-09-22T02:17:57.293494Z",
+     "updated_at": "2026-09-22T02:17:58.753074Z",
+     "lease_expires_at": "2026-09-23T02:17:57.557699Z",
+     "gpu_centi_used": 208
+    }
+   ],
+   "comparisons": [
+    {
+     "id": "cmp_01m33efnqz4pwtaghhaa",
+     "champion_version": 1,
+     "status": "measured",
+     "validator": "5FLj3U…2w2w",
+     "worker": "w-op-2",
+     "anchor_block": 19,
+     "beacon_round": 32413372,
+     "beacon_simulated": true,
+     "void_reason": null,
+     "challenger_milli_rps": 776,
+     "champion_milli_rps": 754
+    }
+   ],
+   "reviews": [],
+   "appeals": [],
+   "reports": [
+    {
+     "id": "rep_01m33efnag8j90zygpct",
+     "kind": "screen",
+     "hash": "0c4287bb8f7106764ef588900612910e3fb6b1711966a6af76fa14b0bb0e6fea",
+     "simulated": true,
+     "body": null,
+     "created_at": "2026-09-22T02:17:57.293494Z"
+    },
+    {
+     "id": "rep_01m33efpqdfazgj90488",
+     "kind": "full",
+     "hash": "cab84ea249844caec28aa60ce4ea36f530f21dd9bcfb1df0c84305462905cc6f",
+     "simulated": true,
+     "body": {
+      "gates": {
+       "soak": null,
+       "band_attainment": null,
+       "memory_evidence": null,
+       "offline_quality": true,
+       "capacity_reading": true,
+       "resource_ceilings": true,
+       "short_request_control": null,
+       "live_conversation_check": null
+      },
+      "winner": false,
+      "quality": {
+       "passed": true,
+       "reasons": [],
+       "accuracy_bp": {
+        "general": 9200,
+        "overall": 9087,
+        "position_late": 8996,
+        "position_early": 9090,
+        "position_middle": 9090
+       }
+      },
+      "summary": "Not a winner: gain 2.92% does not exceed the 5.00% margin",
+      "decision": {
+       "outcome": "lose",
+       "reasons": [
+        "gain 2.92% does not exceed the 5.00% margin"
+       ],
+       "gain_ppm": 29177,
+       "readings": 1
+      },
+      "gain_ppm": 29177,
+      "readings": [
+       {
+        "flag": "ok",
+        "runs": 3,
+        "trace": [
+         [
+          0,
+          true
+         ],
+         [
+          1,
+          true
+         ],
+         [
+          2,
+          false
+         ]
+        ],
+        "grid_index": 1,
+        "champion_milli_rps": 754,
+        "challenger_milli_rps": 776
+       }
+      ],
+      "failed_gates": []
+     },
+     "created_at": "2026-09-22T02:17:58.737120Z"
+    }
+   ],
+   "simulated": true
+  },
+  "/v1/submissions/sub_01m33eefkwwc8rgwbs26": {
+   "submission_id": "sub_01m33eefkwwc8rgwbs26",
+   "state": "not_promoted",
+   "state_label": "Did not replace the champion",
+   "hotkey": "5DhZhA…FsoF",
+   "lineage": "evict-quarter",
+   "profile_id": "ramcove-p1-h100sxm-qwen38-27b-fp8",
+   "profile_version": "1.0.0",
+   "rule_hash": "60f0e93681500730d646f707f25d285f254c0e0fb231183d4eeb5755b33eb2d8",
+   "support_ref": "RM-6ZWP-621W",
+   "created_at": "2026-09-22T02:17:18.695821Z",
+   "updated_at": "2026-09-22T02:17:56.811302Z",
+   "admission_key": [
+    10,
+    0
+   ],
+   "admitted_at": "2026-09-22T02:17:19.168589Z",
+   "compared_champion_version": 1,
+   "current_champion_version": 1,
+   "first_gain_ppm": null,
+   "bound_gain_ppm": null,
+   "margin_ppm": 50000,
+   "clear_win_ppm": 90000,
+   "outcome": {
+    "code": "quality_failed",
+    "summary": "Offline quality failed; capacity was not measured. overall: lower bound -7.32 pts vs champion is not above -2.00; position_early: lower bound -21.32 pts vs champion is not above -3.00; position_middle: lower bound -7.62 pts vs champion is not above -3.00; overall: lower bound -7.51 pts vs fixed quality reference is not above -3.00; position_early: lower bound -21.59 pts vs fixed quality reference is not above -3.00; position_middle: lower bound -7"
+   },
+   "method": "Keeps only the most attended quarter of cached tokens.",
+   "mechanism": "retention",
+   "trusted_fixture": "evict-quarter",
+   "changed_paths": null,
+   "artifact_sha256": null,
+   "blocking_submissions": [],
+   "timeline": [
+    {
+     "stage": "screen",
+     "status": "done",
+     "worker": "w-op-1",
+     "champion_version": 1,
+     "attempts": 1,
+     "created_at": "2026-09-22T02:17:19.081635Z",
+     "updated_at": "2026-09-22T02:17:56.321352Z",
+     "lease_expires_at": "2026-09-22T04:17:56.055641Z",
+     "gpu_centi_used": 17
+    },
+    {
+     "stage": "full",
+     "status": "done",
+     "worker": "w-op-2",
+     "champion_version": 1,
+     "attempts": 1,
+     "created_at": "2026-09-22T02:17:56.286662Z",
+     "updated_at": "2026-09-22T02:17:56.725431Z",
+     "lease_expires_at": "2026-09-23T02:17:56.473835Z",
+     "gpu_centi_used": 100
+    }
+   ],
+   "comparisons": [
+    {
+     "id": "cmp_01m33efmhat5sh29dd8c",
+     "champion_version": 1,
+     "status": "void",
+     "validator": "5FLj3U…2w2w",
+     "worker": "w-op-2",
+     "anchor_block": 18,
+     "beacon_round": 32413371,
+     "beacon_simulated": true,
+     "void_reason": "quality failed before any capacity reading",
+     "challenger_milli_rps": null,
+     "champion_milli_rps": null
+    }
+   ],
+   "reviews": [],
+   "appeals": [],
+   "reports": [
+    {
+     "id": "rep_01m33efmbcjd464qr2wh",
+     "kind": "screen",
+     "hash": "aec82d9609553d07e60e9871ced1a80a90ca89b45d3e1bb3499a66296c2953fb",
+     "simulated": true,
+     "body": null,
+     "created_at": "2026-09-22T02:17:56.286662Z"
+    },
+    {
+     "id": "rep_01m33efmrw8e1ex8fjcd",
+     "kind": "full",
+     "hash": "28ac3b2ef7aa4f8d9a4a7454315d015a9c946a20653d490fd7a522caaacd0c50",
+     "simulated": true,
+     "body": {
+      "gates": {
+       "soak": null,
+       "band_attainment": null,
+       "memory_evidence": null,
+       "offline_quality": false,
+       "capacity_reading": null,
+       "resource_ceilings": true,
+       "short_request_control": null,
+       "live_conversation_check": null
+      },
+      "winner": false,
+      "quality": {
+       "passed": false,
+       "reasons": [
+        "overall: lower bound -7.32 pts vs champion is not above -2.00",
+        "position_early: lower bound -21.32 pts vs champion is not above -3.00",
+        "position_middle: lower bound -7.62 pts vs champion is not above -3.00",
+        "overall: lower bound -7.51 pts vs fixed quality reference is not above -3.00",
+        "position_early: lower bound -21.59 pts vs fixed quality reference is not above -3.00",
+        "position_middle: lower bound -7.58 pts vs fixed quality reference is not above -3.00",
+        "overall: accuracy 84.60% is below the absolute floor 85.00%",
+        "position_early: accuracy 71.97% is below the absolute floor 80.00%"
+       ],
+       "accuracy_bp": {
+        "general": 9200,
+        "overall": 8460,
+        "position_late": 9043,
+        "position_early": 7197,
+        "position_middle": 8584
+       }
+      },
+      "summary": "Offline quality failed; capacity was not measured. overall: lower bound -7.32 pts vs champion is not above -2.00; position_early: lower bound -21.32 pts vs champion is not above -3.00; position_middle: lower bound -7.62 pts vs champion is not above -3.00; overall: lower bound -7.51 pts vs fixed quality reference is not above -3.00; position_early: lower bound -21.59 pts vs fixed quality reference is not above -3.00; position_middle: lower bound -7",
+      "readings": [],
+      "failed_gates": [
+       "offline_quality"
+      ]
+     },
+     "created_at": "2026-09-22T02:17:56.702106Z"
+    }
+   ],
+   "simulated": true
+  },
+  "/v1/submissions/sub_01m33eee6mwak4peyf40": {
+   "submission_id": "sub_01m33eee6mwak4peyf40",
+   "state": "promoted",
+   "state_label": "Champion",
+   "hotkey": "5DhXsn…iRSj",
+   "lineage": "frag-allocator",
+   "profile_id": "ramcove-p1-h100sxm-qwen38-27b-fp8",
+   "profile_version": "1.0.0",
+   "rule_hash": "60f0e93681500730d646f707f25d285f254c0e0fb231183d4eeb5755b33eb2d8",
+   "support_ref": "RM-E3M1-J2QQ",
+   "created_at": "2026-09-22T02:17:17.239583Z",
+   "updated_at": "2026-09-22T02:17:41.193923Z",
+   "admission_key": [
+    6,
+    0
+   ],
+   "admitted_at": "2026-09-22T02:17:18.318013Z",
+   "compared_champion_version": 0,
+   "current_champion_version": 1,
+   "first_gain_ppm": 383505,
+   "bound_gain_ppm": 383505,
+   "margin_ppm": 50000,
+   "clear_win_ppm": 90000,
+   "outcome": {
+    "code": "promoted",
+    "summary": "Promoted to champion version 1."
+   },
+   "method": "Allocates KV blocks to reduce fragmentation so more tokens fit in the same budget.",
+   "mechanism": "allocation",
+   "trusted_fixture": "fragmentation-aware-allocator",
+   "changed_paths": null,
+   "artifact_sha256": null,
+   "blocking_submissions": [],
+   "timeline": [
+    {
+     "stage": "screen",
+     "status": "done",
+     "worker": "w-op-1",
+     "champion_version": 0,
+     "attempts": 1,
+     "created_at": "2026-09-22T02:17:18.204821Z",
+     "updated_at": "2026-09-22T02:17:33.398243Z",
+     "lease_expires_at": "2026-09-22T04:17:33.313500Z",
+     "gpu_centi_used": 17
+    },
+    {
+     "stage": "full",
+     "status": "done",
+     "worker": "w-op-2",
+     "champion_version": 0,
+     "attempts": 1,
+     "created_at": "2026-09-22T02:17:33.382273Z",
+     "updated_at": "2026-09-22T02:17:40.911271Z",
+     "lease_expires_at": "2026-09-23T02:17:33.483952Z",
+     "gpu_centi_used": 1403
+    }
+   ],
+   "comparisons": [
+    {
+     "id": "cmp_01m33eey28gfpc7xy3nx",
+     "champion_version": 0,
+     "status": "measured",
+     "validator": "5FLj3U…2w2w",
+     "worker": "w-op-2",
+     "anchor_block": 16,
+     "beacon_round": 32413364,
+     "beacon_simulated": true,
+     "void_reason": null,
+     "challenger_milli_rps": 671,
+     "champion_milli_rps": 485
+    }
+   ],
+   "reviews": [],
+   "appeals": [],
+   "reports": [
+    {
+     "id": "rep_01m33eexyvs483t6rwsf",
+     "kind": "screen",
+     "hash": "5070b2ea22ef263608a1f2b2b328a27a8b22c0514fe22c2cb9a9adf6738d0026",
+     "simulated": true,
+     "body": null,
+     "created_at": "2026-09-22T02:17:33.382273Z"
+    },
+    {
+     "id": "rep_01m33ef5a7cknyvxj8yj",
+     "kind": "full",
+     "hash": "9b529322198d16b6f2bfc7ba518552196551f66516295743ecea234d2f49d80f",
+     "simulated": true,
+     "body": {
+      "soak": {
+       "passed": true,
+       "reasons": [],
+       "load_share_bp": 9000
+      },
+      "gates": {
+       "soak": true,
+       "band_attainment": true,
+       "memory_evidence": true,
+       "offline_quality": true,
+       "capacity_reading": true,
+       "resource_ceilings": true,
+       "short_request_control": true,
+       "live_conversation_check": true
+      },
+      "p_ctl": {
+       "rule": "one run: not more than 2 points below the champion's calibrated short-request result",
+       "passed": true,
+       "attainment_bp": 10000,
+       "rate_milli_rps": 970,
+       "champion_attainment_bp": 10000
+      },
+      "p_live": {
+       "passed": true,
+       "offered": 1194,
+       "reasons": [],
+       "qualified": 1194,
+       "conversations_per_s_milli": 235
+      },
+      "winner": true,
+      "quality": {
+       "passed": true,
+       "reasons": [],
+       "accuracy_bp": {
+        "general": 9237,
+        "overall": 9100,
+        "position_late": 8939,
+        "position_early": 9081,
+        "position_middle": 9175
+       }
+      },
+      "summary": "Winner: 38.4% over the champion's score, and every winner check passed.",
+      "decision": {
+       "outcome": "win",
+       "reasons": [],
+       "gain_ppm": 383505,
+       "readings": 1
+      },
+      "gain_ppm": 383505,
+      "readings": [
+       {
+        "flag": "ok",
+        "runs": 13,
+        "trace": [
+         [
+          0,
+          true
+         ],
+         [
+          1,
+          true
+         ],
+         [
+          2,
+          true
+         ],
+         [
+          3,
+          true
+         ],
+         [
+          4,
+          true
+         ],
+         [
+          5,
+          true
+         ],
+         [
+          6,
+          true
+         ],
+         [
+          7,
+          true
+         ],
+         [
+          8,
+          true
+         ],
+         [
+          9,
+          true
+         ],
+         [
+          10,
+          true
+         ],
+         [
+          11,
+          true
+         ],
+         [
+          12,
+          false
+         ]
+        ],
+        "grid_index": 11,
+        "champion_milli_rps": 485,
+        "challenger_milli_rps": 671
+       }
+      ],
+      "failed_gates": [],
+      "memory_evidence": {
+       "limits": "Diagnostic evidence only; it does not prove that the gain was caused by memory. Validate the diagnostics against known memory and compute-only methods before trusting them.",
+       "passed": true,
+       "tight_ok": true,
+       "margin_ppm": 50000,
+       "accounting_ok": true,
+       "tight_measured": true,
+       "tight_readings_ppm": [
+        603092
+       ],
+       "tight_budget_gain_ppm": 603092,
+       "tight_capacity_milli_rps": {
+        "challenger": 621,
+        "champion_fixed_score": 388
+       },
+       "external_resident_capacity_gain_ppm": 800000,
+       "recomputed_prefill_tokens_per_qualified": 6101
+      },
+      "band_attainment_reasons": []
+     },
+     "created_at": "2026-09-22T02:17:40.898918Z"
+    }
+   ],
+   "simulated": true
+  }
+ }
+}

@@ -1,0 +1,257 @@
+# RamCove protocol, as implemented
+
+Version 0.1 of the implementation. Every rule below exists in code; the "where" note names the module that
+owns it. Provisional values live in an immutable profile
+version (`config/profiles/ramcove-p1@1.0.0.json`) whose hash is recorded with every admission, comparison and
+promotion.
+
+**Provisional values.** Runtimes, thresholds, capacities and costs are planning values until a calibration
+on the profile's hardware replaces them in a new profile version.
+
+## 1. Profile
+
+A profile fixes everything that affects a raw capacity number: model repository and revision, engine
+repository, tag and commit, image digests, driver and firmware, the single H100 SXM, the candidate VM
+(16 cores, 64 GiB, no swap, no network), context limit, decoding, workloads, gates, the replacement rule,
+deadlines and the deployment mode. Different hardware is a different profile; scores never
+share a leaderboard. *Where: `ramcove_protocol.rules`.*
+
+## 2. Submission lifecycle
+
+States and the events between them are a single table (`ramcove_protocol.state`). Terminal states never move
+again, except that an upheld appeal reopens a rejected review.
+
+```
+preflight_passed [→ waitlisted ⇄ invited] → admitted → screening → eval_queued → evaluating
+  → ready_for_promotion → promoted
+  (a winner: evaluating → in_review → ready_for_promotion)
+  (only if the profile sets reproduce_winners: evaluating → reproduce_queued → reproducing → [in_review →] ready_for_promotion)
+```
+
+Exits: `rejected_preflight`, `rejected_screen`, `not_promoted`, `review_rejected`, `expired_unregistered`,
+`operator_failed`, `withdrawn`. Submitting is free at every step (ADR 0015).
+
+### 2.1 Free preflight
+
+No candidate code is executed. Checks: archive size (20 MiB, 80 MiB unpacked, 2,000 entries), tar safety
+(no absolute paths, no `..`, no symlinks, hard links or device nodes, no duplicate entries, bounded gzip
+output), required manifest fields, hotkey signature over the artifact hash, profile version, allowed and
+forbidden paths from the diff, declared licences, exact duplicates and cosmetic duplicates (normalized
+diff hash). No daily limit. One active submission per hotkey and per
+lineage. *Where: `ramcove_protocol.preflight`, `ramcove_api.services.intake`.*
+
+### 2.2 Admission, free
+
+Submitting is free: there is no fee, quote, payment, receipt, refund or credit (ADR 0015). A submission that
+passed preflight joins the queue with `intake.admit` when all hold: its hotkey is registered on the subnet
+(preflight needs no registration), the profile version is unchanged, intake is not paused, a safe and ready
+worker exists for its kind of artifact, and the booked work plus one more booking fits the published
+capacity. The admission key is the finalized block at admission and the order of admission within that
+block; it is assigned under a lock, so keys are unique, and it orders testing and promotion. The service
+returns a signed admission record (`ramcove.admission/1`) and creates the screening job in the same
+transaction. *Where: `ramcove_api.services.intake`, `ramcove_protocol.reservation`.*
+
+### 2.3 Waiting list
+
+If capacity is fully booked the submission joins a free waiting list ordered by when it was waitlisted.
+Invitations last 24 hours; an invited submission joins the queue with the same call, and a missed invitation
+returns the entry to the back of the list. *Where: `ramcove_api.services.intake`, `control`.*
+
+### 2.4 Withdrawal
+
+A miner may withdraw at any time before promotion; nothing is owed either way.
+
+### 2.5 Screening
+
+A bounded stage in an isolated environment. It may reject only for decisive failures: a build
+failure reproduced on a second clean build, no engine start within 5 minutes, crashes or more than 5%
+errors, output-contract failures above 5%, peak GPU memory above the ceiling, or smoke accuracy more than
+15 points below the champion (a gap at least four standard errors wide on 200 items). **Speed and capacity
+are never judged here.** Every rejection publishes a machine-readable error report.
+
+Screening takes about 10 minutes of GPU time and asks the 200 screening questions of the week's question
+bank (section 2.8).
+
+### 2.6 The champion's fixed score
+
+When a champion is crowned, each worker measures it once and keeps the result: full-budget capacity (a
+search from the champion's known capacity, confirmed by three fresh runs), tighter-budget capacity, and the
+short-request (P-ctl) baseline. It is not measured again until the next champion or a new profile version.
+It is kept per worker because physical GPUs differ slightly. *Where: `ramcove_evaluator.pipeline.calibrate`,
+`ramcove_api.services.queue`.*
+
+### 2.7 One evaluation
+
+Offline quality first (paired against the champion's answers on the same fresh items, and against the frozen
+reference); failing it ends the evaluation. Then one **reading** against the fixed score: single runs step up
+a 3% grid from that score until one fails, up to the top of the grid; the reading is the highest rate that
+passed. The replacement rule (section 4) decides, with a second reading only when the first is close to the
+margin. A winner then runs the winner checks once each: pooled band attainment over its passing runs,
+memory evidence (a tighter-budget reading that misses the margin gets one more), P-ctl, P-live at 90% of
+its capacity, and a 1-hour soak at 90%.
+
+A winner is held before promotion while its criteria are checked; an automatic check marks native code
+in the change, third-party components, or a reported flag for closer attention. A profile can set
+`reproduce_winners`, which has a worker of
+another evaluation group repeat the reading once before promotion; it is off by default. *Where: `ramcove_evaluator.pipeline`, `ramcove_api.services.queue`.*
+
+### 2.8 The operator's question bank
+
+The operator platform builds one secret bank per profile every 7 days (from 2026-09-21 00:00 UTC): 200
+screening questions, 4,000 quality questions and the traffic scripts of the capacity readings. Each week's
+seed is an HMAC of the operator's secret with the profile and the week number. The bank's fingerprint is
+recorded in the public audit log a day before the week starts; jobs in the week receive the week's seed,
+never the secret; the seed is published when the week ends, so anyone can rebuild the bank and check the
+fingerprint. The champion answers each bank once per worker, and every evaluation in the week compares the
+challenger's answers with those. Each reading's traffic mixes the bank's scripts with its own beacon seed.
+*Where: `ramcove_protocol.bank`, `ramcove_evaluator.bank`, `ramcove_api.services.banks`.*
+
+## 3. Measurement
+
+### 3.1 Qualified serving capacity
+
+The highest offered request rate (open-loop Poisson arrivals) at which runs pass the per-run gates, with
+the pooled gates passing across them. For the champion's fixed score it is confirmed by three fresh runs;
+for a challenger it is one reading.
+
+- **Per-run gates:** ≥ 95% of *offered* requests qualified; ≤ 0.5% errored, rejected or past deadline; no
+  upward drift in time-to-first-token between the second and last quarter (ignored below the base TTFT
+  limit); memory, host RAM and network ceilings respected.
+- **Pooled gates:** ≥ 90% qualified in every context band; quality non-inferior; answer length not shorter.
+- Every scheduled request counts, including those never started.
+
+### 3.2 Grid and boundaries
+
+Rates are `base × (1 + step)^k` for integer `k` in a finite range. Confirmed capacity: ascend in jumps of
+three grid steps, bisect, then confirm three fresh runs at one step below the edge, then further steps down
+until a level passes. No pass at the lowest rate ⇒ `below_grid`; a pass at the ceiling ⇒ `at_grid_ceiling`
+(conservative). A challenger's reading uses the grid built on the champion's fixed score: it starts at
+`k = 0` and steps up while each run passes; a failure at `k = 0` means it did not reach the score. It is
+not cut short, because a winner's gain may later be set against a newer champion by arithmetic.
+*Where: `ramcove_evaluator.capacity`.*
+
+### 3.3 Quality
+
+Each challenger is compared with the current champion **and** with a frozen quality reference belonging to
+the profile version, on the same items, plus absolute per-group floors and an answer-length floor. Small
+permitted losses therefore cannot accumulate across generations. Paired comparisons use matched items;
+unpaired comparisons are labelled and use the wider interval. *Where: `ramcove_protocol.scoring`.*
+
+### 3.4 Memory evidence (ADR 0007)
+
+Three kinds of evidence, none of which proves causation:
+
+1. **Tighter budget:** with the cache budget cut by a quarter, the challenger's reading against the
+   champion's fixed score at that budget must still exceed the replacement margin.
+2. **External accounting:** the resumable idle-conversation capacity must improve by at least the margin.
+   Recomputation per qualified request is reported but is never sufficient on its own, because a faster
+   stack also recomputes less.
+3. **Declared mechanism:** the manifest declares whether the change acts on cache storage, retention,
+   allocation or admission, and is confirmed against the code.
+
+Validation against known memory methods and compute-only changes is part of the calibration on the profile's
+hardware.
+
+### 3.5 Units
+
+P-mem capacity is requests per second. P-live schedules **conversations** per second
+(`rps / mean turns`), releases a later turn only after the previous answer completes plus think time, and
+counts every remaining turn of a conversation as offered and unqualified when an answer misses its
+deadline, so a slow system cannot hide demand.
+
+## 4. Replacement rule
+
+```
+G = R_challenger / S_champion − 1        one reading R against the fixed score S on the same worker
+G ≤ δ          the champion stays
+G ≥ δ_clear    the challenger wins
+otherwise      one more reading G₂ with fresh tests; the challenger wins only if (G + G₂) / 2 > δ
+a winner must also pass every quality gate and winner check
+```
+
+Initial values: δ = 5%, δ_clear = 9%, grid step 3%, grid from −8 to +16 steps. Gains are compared in
+integer parts per million, so exactly 5% does not win. Ties keep the incumbent. Each attempt needs a new
+submission with a changed artifact and fresh tests; readings are never pooled across attempts.
+*Where: `ramcove_protocol.scoring.replacement_decision`.*
+
+## 5. Order, leases and settlement
+
+- **Dispatch order:** oldest admission key first among compatible queued jobs.
+- **Completion order:** free. Workers run different submissions at once.
+- **Promotion order:** admission order. A later submission cannot be promoted while *any* earlier
+  admission is still active, whatever stage it is in. Priority is lost only at a terminal state; leases
+  bound every running stage, so the barrier always releases.
+- **Leases:** 2 h screening, 24 h evaluation, 8 h reproduction. An expiry requeues the job once at the
+  same admission key; a second expiry ends the submission as an operator failure.
+- **Reservations:** each admission books screening plus the expected work of one evaluation (2.41
+  GPU-hours with the current values) until its result is known. Admissions stop when booked work
+  reaches two weeks at 80% availability; the rest of the time is the reserve for winners' checks, new
+  champions' scores, downtime and reruns. The cap limits the queue's length; it is not a submission window,
+  and a submission in the queue is always evaluated.
+- **Promotion:** an atomic check-and-set on the champion pointer. A queued challenger runs against the
+  champion that is current when its turn comes. A winner measured against an older champion is re-compared
+  by arithmetic, `(1 + G) / (1 + G_new) − 1` for each champion crowned in between: it keeps its place if the
+  result still exceeds the margin and ends as not promoted otherwise. Nothing is measured again. Only a rule
+  change or a rollback in between runs the evaluation again, at the same key.
+*Where: `ramcove_protocol.settlement`, `ramcove_protocol.reservation`, `ramcove_api.services.queue`, `settlement`.*
+
+## 6. Champion, weights and registration
+
+- King of the hill (ADR 0011, ADR 0013). Each profile keeps a queue of five kings; King #1 is the current
+  champion. A challenger that beats King #1 becomes the new King #1, every king moves down one place, and King
+  #5 leaves the queue. Each king below King #1 earns 20% of the profile's miner allocation, and King #1 earns
+  the rest, including the share of every empty slot: 100%, then 80/20, 60/20/20, 40/20/20/20 and 20% each as
+  the queue fills (`slot_shares`). A king that is suspended, retired,
+  excluded or not registered keeps its place and its share burns; a rolled-back king leaves the queue and the
+  kings below it move up. Kings never receive operator or validator emissions.
+- The champion is **the complete stack that was actually tested**, with attribution for the components it
+  contains. A later champion may supersede earlier components; the code does not claim that all historical
+  patches accumulate.
+- Registration is not needed to preflight. It is needed to join the queue and to receive weight: a winner
+  whose hotkey is no longer registered at approval waits in `ready_for_promotion` until it is registered
+  again, within a published grace period. The incumbent keeps earning meanwhile. If the grace ends, the successor expires and the
+  incumbent stays.
+- Rewards follow the hotkey, resolved to a UID at each weight publication, so a reused UID number never
+  redirects a reward.
+- With only the tuned baseline, the whole allocation is proposed for the owner UID, which the chain burns,
+  and so is the share of an ineligible or unregistered king. A plan with any burn keeps the writer disabled
+  until that mechanism is verified on a testnet; a plan that pays every share to kings does not need it.
+*Where: `ramcove_protocol.weights`, `ramcove_api.services.settlement`.*
+
+## 7. Evaluation and weights
+
+- Evaluation is operator-run. The operator's workers evaluate every submission, and every worker keeps its
+  own fixed score of the champion. Workers run by one party are **parallel**, not independent.
+- Every tempo the controller signs a weight document from the latest weight plan: the share of the miner
+  allocation per hotkey, the burn hotkey, the chain and netuid, and a validity window of two tempos.
+  `GET /v1/weights/latest` serves it only to validators: each read is signed with the validator's hotkey
+  over `fetch_payload` (hotkey, method, path, timestamp; ±120 s), and the hotkey must hold a validator permit.
+  The public site shows the king queue and the plan's status, not the weights by hotkey. *Where:
+  `ramcove_protocol.weight_document`, `ramcove_api.services.weight_documents`,
+  `ramcove_api.services.validator_access`.*
+- Every validator, the operator's included, submits weights with `ramcove-validator`. It checks the signature
+  against the operator key pinned per network, the chain, netuid and window, and that the burn goes to the
+  subnet owner. It maps hotkeys to UIDs from its own chain read and submits; anything missing or wrong means
+  no submission. Validators other than the operator rely on the operator's scores and do not re-run evaluations.
+  *Where: `ramcove_validator`.*
+- Signatures prove authorship and integrity, never honest measurement. The replay inputs are published so
+  the arithmetic can be recomputed by anyone.
+- A profile can set `reproduce_winners` to have a worker of another evaluation group repeat a winner's reading
+  before promotion; it is off by default.
+
+## 8. Cost of evaluation
+
+Submitting is free (ADR 0015). The operator bears the evaluation workers' GPU time; nothing is charged,
+refunded or credited to a miner. The queue protects that budget: the two-week capacity cap, a registered
+hotkey to join, one active submission per hotkey and per lineage, and the operator's intake pause.
+
+## 9. Randomness and audit
+
+A comparison record naming the champion version, the challenger, the worker and a **future** drand round is
+anchored before that round exists; the seed is the hash of the round's randomness and the comparison
+identifier. Missing rounds roll forward by a fixed rule; a voided reading is published with its reason and
+its exposed tests are never reused. A second reading uses the same round with the suffix `:reading1`. Block hashes are not treated as unbiased randomness.
+
+Every consequential transition is appended to a hash-chained audit log that a database trigger protects
+from updates, deletes and truncation. The chain makes silent edits detectable; it does not prove that the
+recorded decisions were fair.

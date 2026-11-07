@@ -1,0 +1,104 @@
+{
+  "schema": "ramcove.profile/1",
+  "profile_id": "ramcove-p1-h100sxm-qwen38-27b-fp8",
+  "version": "1.0.0",
+  "title": "H100 SXM 80 GB · Qwen3.8-27B-FP8 · vLLM v0.29.0",
+  "model": {
+    "repo": "Qwen/Qwen3.8-27B-FP8",
+    "revision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
+    "license": "Apache-2.0",
+    "shard_sha256": [],
+    "mode": "non-thinking",
+    "input": "text",
+    "max_model_len": 32768,
+    "decoding": "greedy"
+  },
+  "engine": {
+    "repo": "vllm-project/vllm",
+    "tag": "v0.29.0",
+    "commit": "98dff2a81d747d1dba01a47f939f48c3526d4206",
+    "image_digest": null,
+    "allowed_paths": [
+      "vllm/v1/core/*",
+      "vllm/v1/core/**",
+      "vllm/v1/attention/**",
+      "vllm/v1/kv_offload/**"
+    ],
+    "forbidden_paths": [
+      "vllm/model_executor/models/**",
+      "vllm/entrypoints/**",
+      "tests/**"
+    ],
+    "torch": "2.13.0",
+    "cuda": "13.0.3",
+    "python_lock_sha256": null,
+    "args_sha256": "2c00c14304bbb05288d7cfb77f3a90ca64d1b912593d64599853b94f37571010"
+  },
+  "hardware": {
+    "gpu": "NVIDIA H100 SXM 80GB (whole device, no MIG)",
+    "gpu_count": 1,
+    "cpu_cores": 16,
+    "vm_ram_gib": 64,
+    "swap": false,
+    "network": "none",
+    "gpu_ceiling_margin_mib": 1536,
+    "isolation": "hardware VM with VFIO whole-GPU passthrough; trusted host-side measurement",
+    "driver": null,
+    "firmware": null,
+    "power_limit": "SXM default, checked every run",
+    "tight_ceiling_share_bp": 2500
+  },
+  "workloads": [
+    "P-mem-v1",
+    "P-live-v1",
+    "P-ctl-v1"
+  ],
+  "replacement": {
+    "delta_ppm": 50000,
+    "clear_win_ppm": 90000,
+    "grid_step_ppm": 30000,
+    "grid_min_steps": -8,
+    "grid_max_steps": 16,
+    "calibrated": false
+  },
+  "quality": {
+    "reference_id": "ramcove-quality-ref-p1-v1 (tuned vLLM v0.29.0, 16-bit KV cache, frozen)",
+    "vs_champion_margin_bp": 200,
+    "vs_champion_stratum_margin_bp": 300,
+    "vs_reference_margin_bp": 300,
+    "absolute_min_accuracy_bp": {
+      "overall": 8500,
+      "position_early": 8000,
+      "position_middle": 8000,
+      "position_late": 8000,
+      "general": 8500
+    },
+    "length_ratio_vs_reference_bp": 9000
+  },
+  "latency": {
+    "drift_q4_over_q2_bp": 14000,
+    "burst_recovery_bp": 13500,
+    "stability_floor_bp": 5000
+  },
+  "envelope": {},
+  "deadlines": {},
+  "question_bank": {
+    "period_days": 7,
+    "epoch": "2026-09-21T00:00:00Z",
+    "commit_ahead_s": 86400,
+    "screening_long": 150,
+    "screening_general": 50,
+    "offline_long": 3200,
+    "offline_general": 800
+  },
+  "deployment": {
+    "mode": "local",
+    "reproduce_winners": false
+  },
+  "measured": false,
+  "no_winner_writer_verified": false,
+  "evaluator": {
+    "version": "0.1.0",
+    "weights_version_key": 100
+  }
+}
