@@ -410,54 +410,7 @@ export default async function DashboardPage({
         </Card>
       ) : null}
 
-      <section
-        id="workflow"
-        className={clsx(
-          "scroll-mt-24 space-y-5",
-          steps.length === 0 && "hidden",
-        )}
-      >
-        <Card
-          eyebrow="How a submission is judged"
-          title="The evaluation workflow"
-          subtitle="Every submission in the queue takes this path, in this order. The figures come from the rules the evaluator runs, not from this page."
-        >
-          <ol className="grid gap-px overflow-hidden rounded-[var(--radius-card)] border border-line bg-line md:grid-cols-2 xl:grid-cols-4">
-            {steps.map((w, i) => {
-              const here = running.filter((r) => stepOf(r) === w.key);
-              return (
-                <li
-                  key={w.key}
-                  className={clsx(
-                    "relative bg-surface p-4",
-                    here.length > 0 && "bg-accent-quiet",
-                  )}
-                >
-                  <div className="flex items-baseline gap-2">
-                    <span className="num font-mono text-[12px] text-faint">
-                      {i + 1}
-                    </span>
-                    <span className="font-medium text-text">{w.name}</span>
-                    {here.length > 0 && (
-                      <Pill tone="accent" dot>
-                        {here.length} here now
-                      </Pill>
-                    )}
-                  </div>
-                  <p className="mt-1.5 text-[12.5px] leading-snug text-muted">
-                    {w.what}
-                  </p>
-                  <p className="num mt-2 font-mono text-[11px] uppercase tracking-[0.1em] text-faint">
-                    {w.when}
-                    {w.gpu_centi > 0 &&
-                      ` · ${(w.gpu_centi / 100).toFixed(2)} GPU-h`}
-                  </p>
-                </li>
-              );
-            })}
-          </ol>
-        </Card>
-
+      <section className="space-y-5">
         <Card
           eyebrow="Running now"
           title={
@@ -594,12 +547,6 @@ export default async function DashboardPage({
             )}
           </Card>
         </div>
-        <Notice tone="info" title="Order of work versus order of promotion">
-          Workers can test several submissions at once, so results can finish
-          out of order. A crown still changes hands in admission order: an
-          earlier submission that is still being tested keeps its place until it
-          finishes or reaches its published deadline.
-        </Notice>
       </section>
 
       <Card
@@ -771,6 +718,54 @@ export default async function DashboardPage({
           )}
         </Card>
       </div>
+      <section
+        id="workflow"
+        className={clsx(
+          "scroll-mt-24 space-y-5",
+          steps.length === 0 && "hidden",
+        )}
+      >
+        <Card
+          eyebrow="How a submission is judged"
+          title="The evaluation workflow"
+          subtitle="Every submission in the queue takes this path, in this order. The figures come from the rules the evaluator runs, not from this page."
+        >
+          <ol className="grid gap-px overflow-hidden rounded-[var(--radius-card)] border border-line bg-line md:grid-cols-2 xl:grid-cols-4">
+            {steps.map((w, i) => {
+              const here = running.filter((r) => stepOf(r) === w.key);
+              return (
+                <li
+                  key={w.key}
+                  className={clsx(
+                    "relative bg-surface p-4",
+                    here.length > 0 && "bg-accent-quiet",
+                  )}
+                >
+                  <div className="flex items-baseline gap-2">
+                    <span className="num font-mono text-[12px] text-faint">
+                      {i + 1}
+                    </span>
+                    <span className="font-medium text-text">{w.name}</span>
+                    {here.length > 0 && (
+                      <Pill tone="accent" dot>
+                        {here.length} here now
+                      </Pill>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-[12.5px] leading-snug text-muted">
+                    {w.what}
+                  </p>
+                  <p className="num mt-2 font-mono text-[11px] uppercase tracking-[0.1em] text-faint">
+                    {w.when}
+                    {w.gpu_centi > 0 &&
+                      ` · ${(w.gpu_centi / 100).toFixed(2)} GPU-h`}
+                  </p>
+                </li>
+              );
+            })}
+          </ol>
+        </Card>
+      </section>
     </div>
   );
 }
