@@ -37,6 +37,7 @@ NETWORK = "ramcove-eval"
 SITE_PACKAGES = "/usr/local/lib/python3.12/dist-packages"
 START_TIMEOUT_S = 900.0
 START_ATTEMPTS = 2
+BUILDER = "b2"  # bump when the candidate build changes, so stale candidate images are rebuilt
 LOG_DIR = Path(os.environ.get("RAMCOVE_ENGINE_LOG_DIR", "/var/log/ramcove-engine"))
 _KV_TOKENS = re.compile(r"GPU KV cache size: ([\d,]+) tokens")
 _KV_GIB = re.compile(r"Available KV cache memory: ([\d.]+) GiB")
@@ -294,7 +295,8 @@ class ContainerGpuProvider:
 
     def _candidate_image(self, artifact: bytes) -> str:
         raw = read_patch_from_artifact(artifact)  # applied as submitted; the normalized text only names it
-        tag = f"ramcove-cand:{sha256_hex(normalize_patch(raw).encode())[:16]}"
+        # the builder version is in the tag, so an image saved by an older builder is never reused
+        tag = f"ramcove-cand:{BUILDER}-{sha256_hex(normalize_patch(raw).encode())[:16]}"
         if _docker("image", "inspect", tag, timeout=30).returncode == 0:
             return tag
         name = f"ramcove-build-{int(time.time())}"
@@ -303,12 +305,27 @@ class ContainerGpuProvider:
         try:
             if r.returncode != 0:
                 raise EngineStartFailed(f"patch did not apply: {(r.stdout + r.stderr)[-400:]}")
-            c = _docker("commit", name, tag, timeout=300)
+            c = _docker("commit", *self._restore_config(), name, tag, timeout=300)
             if c.returncode != 0:
                 raise IsolationUnavailable(f"could not save the candidate image: {c.stderr[-300:]}")
         finally:
             _docker("rm", "-f", name)
         return tag
+
+    def _restore_config(self) -> list[str]:
+        """``docker commit`` keeps the build container's own entry point (``patch``) and working directory; the
+        candidate's image must start exactly like the engine image it was built from."""
+        fmt = "{{json .Config.Entrypoint}}\t{{json .Config.Cmd}}\t{{.Config.WorkingDir}}"
+        out = _docker("image", "inspect", "-f", fmt, self.base_image, timeout=30).stdout.strip().split("\t")
+        entry, cmd, workdir = (out + ["null", "null", ""])[:3]
+        return [
+            "--change",
+            f"ENTRYPOINT {entry if entry != 'null' else '[]'}",
+            "--change",
+            f"CMD {cmd if cmd != 'null' else '[]'}",
+            "--change",
+            f"WORKDIR {workdir or '/'}",
+        ]
 
     def resolve_stack(self, artifact: bytes | None) -> RealStack:
         ready = self.readiness()

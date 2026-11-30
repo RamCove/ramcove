@@ -189,3 +189,25 @@ def test_the_ceiling_judges_serving_not_the_engine_start():
     stack._ready(1.0)
     assert stack._note_memory() and not stack.exceeds_memory_ceiling
     assert stack.start_peak_mib == 81_200 and stack.peak_seen_mib == 79_400
+
+
+def test_a_candidate_image_starts_like_the_engine_image(monkeypatch, tmp_path):
+    calls = []
+
+    def docker(*a, **k):
+        calls.append(a)
+        if a[:2] == ("image", "inspect") and "-f" in a:
+            return _done(0, '["vllm","serve"]\tnull\t/vllm-workspace')
+        if a[:2] == ("image", "inspect") and a[2].startswith("ramcove-cand"):
+            return _done(1)
+        return _done(0, '{"nvidia":{}}')
+
+    p = _ready_provider(monkeypatch, tmp_path, docker)
+    stack = p.resolve_stack(
+        _artifact("--- a/vllm/v1/core/x.py\n+++ b/vllm/v1/core/x.py\n@@ -1 +1 @@\n-a\n+b\n")
+    )
+    assert stack.image and stack.image.startswith(f"ramcove-cand:{cg.BUILDER}-")
+    commit = next(c for c in calls if c and c[0] == "commit")
+    assert (
+        'ENTRYPOINT ["vllm","serve"]' in commit and "CMD []" in commit and "WORKDIR /vllm-workspace" in commit
+    )
