@@ -5,7 +5,7 @@ host, outside it. A candidate's patch is applied to the engine's Python package 
 with no network, and the result is committed as that candidate's image.
 
 Engine containers are hardened: an internal Docker network with no route out, a read-only root filesystem with
-small tmpfs scratch space, every Linux capability dropped, no privilege escalation, and memory, CPU and
+in-memory scratch space for the home directory and /tmp (the engine compiles and loads kernels there), every Linux capability dropped, no privilege escalation, and memory, CPU and
 process limits. The model is mounted read-only. Containers are destroyed when the stack changes.
 
 **This is weaker than the profile's boundary** (a hardware VM with whole-GPU passthrough, a verified read-only
@@ -67,9 +67,10 @@ def hardened_run_args(name: str, image: str, model_dir: str, gpu: str) -> list[s
         "--gpus", f"device={gpu}",
         "--network", NETWORK,
         "--read-only",
-        "--tmpfs", "/tmp:rw,size=16g",  # noqa: S108 - a tmpfs inside the container, not a host path
-        "--tmpfs", "/root/.cache:rw,size=16g",
-        "--tmpfs", "/root/.triton:rw,size=4g", "--tmpfs", "/root/.config:rw,size=64m",
+        # scratch space only: the engine compiles kernels at start (Triton, FlashInfer, TensorRT-LLM) and loads
+        # them from its home and /tmp, so these two are writable and executable; the root stays read-only
+        "--tmpfs", "/tmp:rw,exec,size=16g",  # noqa: S108 - a tmpfs inside the container, not a host path
+        "--tmpfs", "/root:rw,exec,size=24g",
         "--shm-size", "16g",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
         "--pids-limit", "8192", "--memory", "64g", "--memory-swap", "64g", "--cpus", "16",

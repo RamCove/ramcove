@@ -67,7 +67,7 @@ def test_engine_container_is_hardened():
         "--gpus device=0",
     ):
         assert flag in joined, flag
-    for scratch in ("/tmp:", "/root/.cache:", "/root/.triton:", "/root/.config:"):
+    for scratch in ("/tmp:", "/root:"):
         assert args[args.index(next(a for a in args if a.startswith(scratch))) - 1] == "--tmpfs", scratch
     assert "--privileged" not in args and "host" not in args
 
