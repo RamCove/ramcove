@@ -339,7 +339,11 @@ def calibrate(
         **(
             {}
             if _sim(champion)
-            else {"kv_tokens": champion.kv_tokens, "peak_gpu_mib": champion.peak_seen_mib}
+            else {
+                "kv_tokens": champion.kv_tokens,
+                "peak_gpu_mib": champion.peak_seen_mib,
+                "start_peak_gpu_mib": champion.start_peak_mib,
+            }
         ),
         "gpu_centi": CALIBRATION_CENTI + CHAMPION_ANSWERS_CENTI,
     }

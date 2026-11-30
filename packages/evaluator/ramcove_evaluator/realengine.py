@@ -320,7 +320,8 @@ class RealStack:
     length_ratio_bp: int = 10_000  # output length is fixed by the workload, so the ratio is 1
     simulated: bool = False
     kv_tokens: int | None = None  # the full-budget cache size the engine reported, for the accounting probe
-    peak_seen_mib: int = 0
+    peak_seen_mib: int = 0  # serving peak, judged against the ceiling
+    start_peak_mib: int = 0  # engine start-up peak, reported only
     ceiling_breaches: int = 0
     concurrency: int = 64
     _prompts: Prompts | None = field(default=None, repr=False)
@@ -334,6 +335,13 @@ class RealStack:
     @property
     def exceeds_memory_ceiling(self) -> bool:
         return self.ceiling_breaches > 0
+
+    def _ready(self, kv_share: float) -> str:
+        """The engine at this budget, with the memory peak reset once it is serving: the profile's ceiling applies
+        to serving, and an engine's start (sizing its cache) briefly fills the GPU. The start peak is kept apart."""
+        base = self.engine.ensure(self, kv_share)
+        self.start_peak_mib = max(self.start_peak_mib, self.engine.peak_mib())
+        return base
 
     def _note_memory(self) -> bool:
         peak = self.engine.peak_mib()
@@ -356,8 +364,7 @@ class RealStack:
         ctl: bool = False,
     ) -> tuple[list[RequestLog], RunGates]:
         """One open-loop run at ``rps``: the real counterpart of ``loadgen.run_once``."""
-        base = self.engine.ensure(self, budget_gib / FULL_BUDGET_GIB)
-        self.engine.peak_mib()  # reset the peak to this run
+        base = self._ready(budget_gib / FULL_BUDGET_GIB)
         if ctl:
             logs = self._open_loop(base, pctl_schedule(seed, rps, window_s), gates, window_s, drain_s)
         elif live:
@@ -452,7 +459,7 @@ class RealStack:
         """Right (1) or wrong (0) per question, answered at full budget with bounded concurrency."""
         from .progress import send as report
 
-        base = self.engine.ensure(self, 1.0)
+        base = self._ready(1.0)
         reqs = []
         for i, it in enumerate(items):
             budget = min(it.prompt_tokens, MAX_MODEL_LEN - it.output_tokens - 64)

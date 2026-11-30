@@ -169,3 +169,23 @@ def test_a_champion_that_cannot_start_is_an_infrastructure_failure():
 
     out = runner.execute({"champion": {}, "stage": "calibration"}, Provider(), None, lambda sha: b"")
     assert "infra_failure" in out and "engine did not start" in out["infra_failure"]
+
+
+def test_the_ceiling_judges_serving_not_the_engine_start():
+    class Engine:
+        def __init__(self):
+            self.peaks = [81_200, 79_400]  # start-up fills the GPU while sizing the cache; serving does not
+
+        def ensure(self, stack, kv_share):
+            return "http://engine"
+
+        def peak_mib(self):
+            return self.peaks.pop(0)
+
+        def ceiling_mib(self):
+            return 80_023
+
+    stack = RealStack("champion-v0-tuned", Engine(), "/models/m", "served")
+    stack._ready(1.0)
+    assert stack._note_memory() and not stack.exceeds_memory_ceiling
+    assert stack.start_peak_mib == 81_200 and stack.peak_seen_mib == 79_400
