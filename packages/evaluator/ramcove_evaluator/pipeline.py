@@ -2,7 +2,9 @@
 
 With the simulated provider these stages run the protocol's real procedures (task generation, grading,
 open-loop schedules, gates, grid readings against the champion's fixed score, quality and memory evidence)
-against the coarse ``SimulatedStack`` model. Every result carries ``simulated: true``.
+against the coarse ``SimulatedStack`` model, and every result carries ``simulated: true``. With a real-engine
+provider the same stages run against a running engine (``realengine.RealStack``) and results carry
+``simulated: false``; ``_run`` and ``_outcomes`` choose the path from the stack.
 
 GPU time is accounted in centi-GPU-hours with the planning run lengths of Appendix B: one rate of a reading
 (engine start, warm-up, an 8-minute window, drain) is 0.36 h, the short-request control 0.31 h, the multi-turn
@@ -41,6 +43,7 @@ from .loadgen import (
     run_once,
 )
 from .progress import Reporter, send
+from .realengine import EngineStartFailed
 from .target import StackParams
 from .taskgen import POSITIONS, grade, seed_manifest
 
@@ -50,6 +53,38 @@ class CalibrationMissing(RuntimeError):
 
 
 REFERENCE = StackParams("ramcove-quality-reference-16bit", base_accuracy_bp=9100)
+
+
+def _sim(stack) -> bool:
+    """Simulated stacks are ``StackParams``; a real-engine stack says ``simulated = False``."""
+    return getattr(stack, "simulated", True)
+
+
+def _run(
+    stack,
+    seed: str,
+    rps: float,
+    gates,
+    budget_gib: float = 32.0,
+    window_s: float | None = None,
+    live: bool = False,
+    ctl: bool = False,
+):
+    kw = {} if window_s is None else {"window_s": window_s}
+    if _sim(stack):
+        return run_once(stack, seed, rps, gates, budget_gib=budget_gib, live=live, ctl=ctl, **kw)
+    return stack.run(seed, rps, gates, budget_gib=budget_gib, live=live, ctl=ctl, **kw)
+
+
+def _resident_gain(params, champion_calibration: dict) -> float:
+    """External accounting of resumable idle conversations. Simulated: the stack's model. Real: the cache size
+    (tokens) the candidate's engine reports at the full budget over the champion's, minus one."""
+    if _sim(params):
+        return (params.usable_factor / params.kv_factor) * (1 + params.retention_bonus) - 1
+    champ = champion_calibration.get("kv_tokens") or 0
+    return (params.kv_tokens / champ - 1) if (champ and params.kv_tokens) else 0.0
+
+
 FULL_BUDGET_GIB, TIGHT_BUDGET_GIB = 32.0, 24.0
 RUN_CENTI, CTL_CENTI, LIVE_CENTI, SOAK_CENTI = 36, 31, 56, 100  # a reading's rate, P-ctl, P-live, the soak
 SCREEN_CENTI = 17  # engine start (at most 5 minutes), 200 questions sent in parallel, memory check
@@ -83,6 +118,8 @@ def _outcomes(
     on_progress: Reporter | None = None,
     step: str = "questions",
 ) -> tuple[int, ...]:
+    if not _sim(params):
+        return params.outcomes(items, on_progress, step)
     out = []
     for i, item in enumerate(items, 1):
         out.append(int(grade(item, _answer(params, item, seed))))
@@ -121,7 +158,7 @@ def screen(
         return {
             "stage": "screen",
             "decisive_failure": params.screen_failure,
-            "simulated": True,
+            "simulated": _sim(params),
             "explanation": {
                 "build_failure": "The patch did not build on two clean isolated builds.",
                 "no_start": "The engine did not start within 5 minutes.",
@@ -134,13 +171,23 @@ def screen(
         return {
             "stage": "screen",
             "decisive_failure": "memory_ceiling",
-            "simulated": True,
+            "simulated": _sim(params),
             "gpu_centi": 20,
             "explanation": "Peak GPU memory exceeded the profile ceiling at low load.",
             "checks": checks,
         }
     items = bank.screening
-    cand_each = _outcomes(params, items, bank.answer_seed, on_progress, "screen_questions")
+    try:
+        cand_each = _outcomes(params, items, bank.answer_seed, on_progress, "screen_questions")
+    except EngineStartFailed as e:
+        return {
+            "stage": "screen",
+            "decisive_failure": "no_start",
+            "simulated": False,
+            "explanation": f"The engine did not start: {str(e)[:300]}",
+            "checks": checks,
+            "gpu_centi": 10,
+        }
     cached = _cached_answers(calibration, bank)
     champ_each = (
         unpack_outcomes(cached["screening"], len(items))
@@ -162,7 +209,7 @@ def screen(
         return {
             "stage": "screen",
             "decisive_failure": "gross_accuracy",
-            "simulated": True,
+            "simulated": _sim(params),
             "gpu_centi": SCREEN_CENTI,
             "explanation": f"Smoke accuracy is {gap_bp / 100:.1f} points below the champion (decisive limit 15).",
             "checks": checks,
@@ -170,7 +217,7 @@ def screen(
     # the questions are sent as load, not only graded: this is where a crash, a flood of errors or a
     # broken output contract shows up. Speed is still not judged.
     smoke_rate = max(0.1, (calibration or {}).get("capacity_milli_rps", 500) / 1000 * 0.5)
-    logs, _ = run_once(params, f"{seed}:smoke", smoke_rate, profile.latency, window_s=SCREEN_WINDOW_S)
+    logs, _ = _run(params, f"{seed}:smoke", smoke_rate, profile.latency, window_s=SCREEN_WINDOW_S)
     offered = max(1, len(logs))
     bad = sum(1 for x in logs if x.status in ("errored", "rejected", "timed_out"))
     finished = [x for x in logs if x.e2e_ms is not None]
@@ -183,7 +230,7 @@ def screen(
             return {
                 "stage": "screen",
                 "decisive_failure": failure,
-                "simulated": True,
+                "simulated": _sim(params),
                 "gpu_centi": SCREEN_CENTI,
                 "explanation": f"{count} of {total} requests {what} (decisive limit 5%).",
                 "checks": checks,
@@ -191,11 +238,20 @@ def screen(
     checks.append(
         f"under load: {offered - bad}/{offered} completed, {len(finished) - broken} met the output contract"
     )
+    if params.exceeds_memory_ceiling:  # a real engine's peak is only known once it has served load
+        return {
+            "stage": "screen",
+            "decisive_failure": "memory_ceiling",
+            "simulated": _sim(params),
+            "gpu_centi": SCREEN_CENTI,
+            "explanation": "Peak GPU memory exceeded the profile ceiling under the screening load.",
+            "checks": checks,
+        }
     checks.append("memory ceiling: ok (speed is not judged here)")
     return {
         "stage": "screen",
         "decisive_failure": None,
-        "simulated": True,
+        "simulated": _sim(params),
         "gpu_centi": SCREEN_CENTI,
         "checks": checks,
     }
@@ -207,7 +263,7 @@ def _capacity(params: StackParams, base_rps: float, profile: ProfileVersion, see
     def run(rate: float, label: str) -> bool:
         # the champion's score is confirmed on full 20-minute windows; the search itself uses reading windows
         window = CONFIRM_WINDOW_S if label.startswith("confirm") else None
-        logs, g = run_once(
+        logs, g = _run(
             params,
             f"{seed}:{label}",
             rate,
@@ -265,10 +321,10 @@ def calibrate(
     )
     ctl_rate = max(0.2, cap.capacity_rps * 2.0)
     send(on_progress, "short_request", rate_milli_rps=int(ctl_rate * 1000))
-    _, ctl = run_once(champion, seed + ":pctl", ctl_rate, profile.latency, ctl=True, window_s=CTL_WINDOW_S)
+    _, ctl = _run(champion, seed + ":pctl", ctl_rate, profile.latency, ctl=True, window_s=CTL_WINDOW_S)
     return {
         "stage": "calibration",
-        "simulated": True,
+        "simulated": _sim(champion),
         "champion": champion.name,
         "capacity_milli_rps": int(cap.capacity_rps * 1000),
         "flag": cap.flag,
@@ -280,6 +336,11 @@ def calibrate(
         },
         "answers": champion_answers(champion, bank, on_progress),
         "under_load": _confirmation_accuracy(cap_runs),
+        **(
+            {}
+            if _sim(champion)
+            else {"kv_tokens": champion.kv_tokens, "peak_gpu_mib": champion.peak_seen_mib}
+        ),
         "gpu_centi": CALIBRATION_CENTI + CHAMPION_ANSWERS_CENTI,
     }
 
@@ -305,7 +366,7 @@ def _reading(
             rate_milli_rps=int(rate * 1000),
             over_champion_ppm=int(round((rate / base - 1) * 1e6)) if base > 0 else None,
         )
-        logs, g = run_once(params, f"{seed}:{label}", rate, profile.latency, budget_gib=budget)
+        logs, g = _run(params, f"{seed}:{label}", rate, profile.latency, budget_gib=budget)
         runs[label] = logs
         return g.passed
 
@@ -361,11 +422,11 @@ def _memory_evidence(
         if readings[-1] > delta_ppm:
             break
     tight_gain_ppm = max(readings)
-    resident_gain = (params.usable_factor / params.kv_factor) * (1 + params.retention_bonus) - 1
+    resident_gain = _resident_gain(params, champion_calibration)
     accounting_ok = resident_gain * 1e6 >= delta_ppm
     tight_ok = tight_gain_ppm > delta_ppm
     rate = max(cap_rps * 0.8, 0.1)
-    logs, _ = run_once(params, seed + ":acct", rate, profile.latency)
+    logs, _ = _run(params, seed + ":acct", rate, profile.latency)
     q = [x for x in logs if x.status == "qualified"]
     recompute = sum(x.recomputed_prefill_tokens for x in logs) / max(1, len(q))
     return {
@@ -409,7 +470,9 @@ def evaluate(
     fresh_answers = None if cached else champion_answers(champion, bank, on_progress)
     champ = unpack_outcomes((cached or fresh_answers)["offline"], len(items))
     # the frozen reference's answers ship with the bank: the operator computes them once per period
-    ref = _outcomes(REFERENCE, items, bank.answer_seed)
+    # real engines: the frozen reference is the tuned baseline itself (16-bit cache), so its answers are the
+    # champion v0's; the simulator keeps its own reference model
+    ref = _outcomes(REFERENCE, items, bank.answer_seed) if _sim(params) else champ
     groups = POSITIONS + ["general"]
     vs_ch, vs_ref, acc = [], [], {}
     for g in ["overall"] + groups:
@@ -421,7 +484,7 @@ def evaluate(
     gpu = QUALITY_CENTI + CHECK_CENTI + (CHAMPION_ANSWERS_CENTI if fresh_answers else 0)
     result: dict = {
         "stage": "full",
-        "simulated": True,
+        "simulated": _sim(params),
         "seed_manifest": {**seed_manifest(seed, list(items), None, True), "bank_id": bank.bank_id},
         "quality": {
             "passed": qv.passed,
@@ -485,17 +548,17 @@ def evaluate(
         base_ctl = champion_calibration.get("pctl") or {}
         ctl_rate = base_ctl.get("rate_milli_rps", int(base * 2000)) / 1000
         send(on_progress, "short_request", rate_milli_rps=int(ctl_rate * 1000))
-        _, ctl = run_once(params, seed + ":pctl", ctl_rate, profile.latency, ctl=True, window_s=CTL_WINDOW_S)
+        _, ctl = _run(params, seed + ":pctl", ctl_rate, profile.latency, ctl=True, window_s=CTL_WINDOW_S)
         ctl_ok = ctl.attainment_bp >= base_ctl.get("attainment_bp", 0) - 200 and (
             ctl.errored_or_rejected <= base_ctl.get("errored_or_rejected", 0) + 2
         )
         live_rate = max(0.1, cap.capacity_rps * profile.plive_rate_bp / 10_000)
         send(on_progress, "live_conversations", rate_milli_rps=int(live_rate * 1000))
-        _, live = run_once(
+        _, live = _run(
             params, seed + ":plive", live_rate, profile.latency, live=True, window_s=CONFIRM_WINDOW_S
         )
         send(on_progress, "soak", rate_milli_rps=int(cap.capacity_rps * 900), minutes=int(SOAK_WINDOW_S / 60))
-        soak_logs, soak = run_once(
+        soak_logs, soak = _run(
             params, seed + ":soak", cap.capacity_rps * 0.9, profile.latency, window_s=SOAK_WINDOW_S
         )
         # the soak is what makes the accuracy sample large enough to bound: an 8-minute run is not
@@ -625,7 +688,7 @@ def reproduce(
     ).gain_ppm()
     body = {
         "stage": "reproduce",
-        "simulated": True,
+        "simulated": _sim(params),
         "readings": [reading],
         "gain_ppm": gain,
         "passed": gain > profile.replacement.delta_ppm,
