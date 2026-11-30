@@ -13,8 +13,8 @@ import pytest
 from ramcove_api.config import ROOT
 from ramcove_protocol.rules import ProfileVersion
 
-PROFILE = ROOT / "config/profiles/ramcove-p1@1.0.0.json"
-ENGINE_ARGS = ROOT / "config/engine_args/ramcove-p1-h100sxm-qwen38-27b-fp8@1.0.0.json"
+PROFILE = ROOT / "config/profiles/ramcove-p1@1.1.0.json"
+ENGINE_ARGS = ROOT / "config/engine_args/ramcove-p1-h100sxm-qwen38-27b-fp8@1.1.0.json"
 
 
 @pytest.fixture(scope="module")

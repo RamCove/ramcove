@@ -6,7 +6,7 @@ one that runs.
 
 Every number below comes from the published profile (`config/profiles/…json`, served at `/v1/profile`)
 and from the evaluator (`packages/evaluator/ramcove_evaluator/`). The values quoted are the ones in the
-profile `ramcove-p1-h100sxm-qwen38-27b-fp8@1.0.0` that ships in this repository.
+profile `ramcove-p1-h100sxm-qwen38-27b-fp8@1.1.0` that ships in this repository.
 
 ## The shape of it
 

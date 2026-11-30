@@ -1,0 +1,30 @@
+{
+  "schema": "ramcove.engine_args/1",
+  "profile": "ramcove-p1-h100sxm-qwen38-27b-fp8@1.1.0",
+  "status": "provisional: measured on an H100 SXM on 2026-11-30, where gpu-memory-utilization 0.98 peaked at 80,332 MiB, above the profile ceiling of 80,023 MiB; 0.96 keeps it under. A full tuning sweep replaces these values in a later version",
+  "engine": {
+    "repo": "vllm-project/vllm",
+    "tag": "v0.34.0",
+    "commit": "62d4bc3c7e33b1b6c906e233e6af2d3506c482ca",
+    "image": "vllm/vllm-openai@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1"
+  },
+  "model": {
+    "repo": "Qwen/Qwen3.8-27B-FP8",
+    "revision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a"
+  },
+  "args": {
+    "max-model-len": 32768,
+    "gpu-memory-utilization": 0.96,
+    "kv-cache-dtype": "auto",
+    "enable-prefix-caching": true,
+    "enable-chunked-prefill": true,
+    "max-num-seqs": 256,
+    "block-size": 16,
+    "seed": 0
+  },
+  "notes": [
+    "gpu-memory-utilization keeps the whole process under the profile ceiling: device memory minus 1.5 GiB.",
+    "Decoding is greedy (temperature 0) and non-thinking mode, as the profile fixes.",
+    "The tuned champion v0 is the best qualifying setting found by the sweep over memory utilization, cache data type, prefix caching, chunked prefill, block size, batch limits and capped offloading."
+  ]
+}

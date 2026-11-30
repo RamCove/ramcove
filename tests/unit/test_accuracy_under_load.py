@@ -18,7 +18,7 @@ from ramcove_protocol.rules import ProfileVersion
 @pytest.fixture(scope="module")
 def profile() -> ProfileVersion:
     return ProfileVersion.model_validate(
-        json.loads((ROOT / "config/profiles/ramcove-p1@1.0.0.json").read_text())
+        json.loads((ROOT / "config/profiles/ramcove-p1@1.1.0.json").read_text())
     )
 
 

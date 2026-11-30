@@ -114,7 +114,7 @@ def seed_base(ctx: AppContext) -> dict:
     if not ctx.settings.demo_features:
         raise ServiceError("disabled", "seeding is only available in demo mode", 403)
     profile = ProfileVersion.model_validate(
-        json.loads((ROOT / "config/profiles/ramcove-p1@1.0.0.json").read_text())
+        json.loads((ROOT / "config/profiles/ramcove-p1@1.1.0.json").read_text())
     )
     with tx(ctx.engine) as conn:
         if conn.execute(select(profile_versions)).first():
@@ -139,7 +139,7 @@ def seed_base(ctx: AppContext) -> dict:
                 status="current",
                 attribution={
                     "components": [],
-                    "note": "Tuned vLLM v0.29.0 baseline. No author; earns nothing.",
+                    "note": "Tuned vLLM v0.34.0 baseline. No author; earns nothing.",
                 },
                 status_reason="champion version 0: tuned baseline",
             )

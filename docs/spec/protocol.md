@@ -2,7 +2,7 @@
 
 Version 0.1 of the implementation. Every rule below exists in code; the "where" note names the module that
 owns it. Provisional values live in an immutable profile
-version (`config/profiles/ramcove-p1@1.0.0.json`) whose hash is recorded with every admission, comparison and
+version (`config/profiles/ramcove-p1@1.1.0.json`) whose hash is recorded with every admission, comparison and
 promotion.
 
 **Provisional values.** Runtimes, thresholds, capacities and costs are planning values until a calibration
