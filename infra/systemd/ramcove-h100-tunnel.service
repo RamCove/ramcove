@@ -1,0 +1,16 @@
+[Unit]
+Description=RamCove: SSH reverse tunnel giving the H100 worker the worker door (127.0.0.1:8789) only
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# The H100 sees this host's worker door at its own 127.0.0.1:8787. Nothing else of this host is forwarded.
+ExecStart=/usr/bin/ssh -N -i /root/.ssh/id_ed25519_ramcove_h100 -o IdentitiesOnly=yes -o BatchMode=yes \
+  -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+  -R 127.0.0.1:8787:127.0.0.1:8789 root@89.169.111.194
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
