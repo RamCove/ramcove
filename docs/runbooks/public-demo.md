@@ -1,6 +1,6 @@
 # Public demo: the hosted site and its live backend
 
-The hosted site (https://ramcove.vercel.app) is the web app on Vercel. Everything behind it — the API,
+The hosted site (https://ramcove.com) is the web app on Vercel. Everything behind it — the API,
 PostgreSQL, the controller and two simulated workers — runs on the operator's host. Visitors see the same
 live competition as the local stack. The site only reads: it has no sign-in, and taking part happens
 from the command line (`ramcove-miner`, `ramcove-worker`), each with its own key.
@@ -40,9 +40,10 @@ the API, so there is no proxy route to abuse.
 | Settings | `/etc/ramcove/ramcove.env` (from `infra/ramcove.env.example`) | root only |
 | Proxy key | `/etc/ramcove/proxy.key` and `/etc/nginx/ramcove/proxy-key.conf` | root only, never in git |
 | Hosted web app | Vercel team `analyzify360`, project `ramcove` | Vercel |
+| Domain | `ramcove.com` (DNS at Porkbun); `www.ramcove.com` and `ramcove.vercel.app` redirect to it | Porkbun, Vercel |
 
 Vercel project environment (production): `RAMCOVE_API_ORIGIN=https://158.220.118.14:8788`,
-`RAMCOVE_PROXY_KEY` (sensitive), `RAMCOVE_PUBLIC_ORIGIN=https://ramcove.vercel.app`. Without
+`RAMCOVE_PROXY_KEY` (sensitive), `RAMCOVE_PUBLIC_ORIGIN=https://ramcove.com`. Without
 `RAMCOVE_API_ORIGIN` the hosted site falls back to the read-only snapshot preview.
 
 ## The IP certificate

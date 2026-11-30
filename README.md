@@ -18,7 +18,7 @@ This repository is the RamCove subnet: the miner tool, the operator's evaluation
 weight-setting program, and the operator's intake, queue, controller, API and website. It runs in two modes,
 chosen by configuration:
 
-- **Simulation mode** (`RAMCOVE_ENV=demo`), which the public demo at https://ramcove.vercel.app uses: a
+- **Simulation mode** (`RAMCOVE_ENV=demo`), which the public demo at https://ramcove.com uses: a
   deterministic dev chain, a simulated beacon and simulated GPU workers, so the whole competition can be
   run end to end on one machine. Every number that comes from the simulation is labelled as such.
 - **Network mode** (`RAMCOVE_ENV=testnet`, then mainnet): the worker's VFIO provider runs candidates in a
@@ -38,7 +38,7 @@ chosen by configuration:
 
 ## Public demo
 
-The hosted site, https://ramcove.vercel.app, is the web app on Vercel reading a live backend on the
+The hosted site, https://ramcove.com, is the web app on Vercel reading a live backend on the
 operator's host: the same competition as the local stack, updated live. The site is read-only and has no
 sign-in. Miners submit with `ramcove-miner`, validators set weights with `ramcove-validator`, and the operator's
 evaluation workers run `ramcove-worker`. How it is wired, secured and operated is in
