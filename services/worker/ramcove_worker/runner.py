@@ -14,8 +14,9 @@ from ramcove_protocol.rules import ProfileVersion
 from .isolation import IsolationProvider, IsolationUnavailable
 
 
-def _params(d: dict[str, Any]) -> StackParams:
-    return StackParams(**d)
+def _params(d: Any) -> Any:
+    """A simulated provider returns stack parameters; a real-engine provider returns the stack itself."""
+    return StackParams(**d) if isinstance(d, dict) else d
 
 
 def execute(

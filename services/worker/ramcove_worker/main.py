@@ -105,6 +105,10 @@ def build_provider() -> IsolationProvider:
             os.environ.get("RAMCOVE_VM_IMAGE_SHA256"),
             os.environ.get("RAMCOVE_MEASUREMENT_AGENT_SOCKET"),
         )
+    if kind == "container-gpu":
+        from .container_gpu import from_env
+
+        return from_env()
     if kind != "simulated":
         raise SystemExit(f"unknown provider {kind!r}")
     from pathlib import Path
@@ -158,6 +162,8 @@ def run() -> None:
                 lambda sha: client.get_bytes(f"/v1/worker/artifacts/{sha}"),
                 progress_reporter(client, job["job_id"], pace_s),
             )
+            if hasattr(provider, "after_job"):
+                provider.after_job()
             client.post(
                 f"/v1/worker/jobs/{job['job_id']}/complete",
                 {"result": json.loads(json.dumps(result, default=list))},

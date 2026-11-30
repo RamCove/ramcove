@@ -1,0 +1,114 @@
+"""The container GPU provider: hardening flags, engine flags, build failures and fail-closed readiness.
+
+Docker is faked; these tests never start a container.
+"""
+
+from __future__ import annotations
+
+import gzip
+import io
+import json
+import subprocess
+import tarfile
+
+import pytest
+from ramcove_evaluator.realengine import RealStack, answer_line
+from ramcove_worker import container_gpu as cg
+from ramcove_worker.isolation import IsolationUnavailable
+
+
+def _artifact(patch: str) -> bytes:
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as tf:
+        data = patch.encode()
+        info = tarfile.TarInfo("patch.diff")
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+    return gzip.compress(raw.getvalue())
+
+
+def _done(rc: int = 0, out: str = "", err: str = "") -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess([], rc, out, err)
+
+
+def test_engine_flags_turn_booleans_into_bare_flags():
+    flags = cg.engine_flags(
+        {"max-model-len": 32768, "enable-prefix-caching": True, "off": False, "none": None}
+    )
+    assert flags == ["--max-model-len", "32768", "--enable-prefix-caching"]
+
+
+def test_engine_container_is_hardened():
+    args = cg.hardened_run_args("e1", "img", "/models/m", "0")
+    joined = " ".join(args)
+    for flag in (
+        "--read-only",
+        "--cap-drop ALL",
+        "--security-opt no-new-privileges",
+        f"--network {cg.NETWORK}",
+        "--pids-limit",
+        "--memory 64g",
+        "--cpus 16",
+        "/models/m:/model:ro",
+        "--gpus device=0",
+    ):
+        assert flag in joined, flag
+    assert "--privileged" not in args and "host" not in args
+
+
+def test_readiness_fails_closed_without_docker(monkeypatch, tmp_path):
+    monkeypatch.setattr(cg.shutil, "which", lambda _: None)
+    monkeypatch.setattr(cg, "_docker", lambda *a, **k: _done(1))
+    args = tmp_path / "args.json"
+    args.write_text(json.dumps({"model": {"repo": "Qwen/Qwen3.8-27B-FP8"}, "args": {"seed": 0}}))
+    p = cg.ContainerGpuProvider("img", str(tmp_path), str(args))
+    r = p.readiness()
+    assert not r.safe_and_ready and not r.untrusted_code_isolation and not r.simulated
+    with pytest.raises(IsolationUnavailable):
+        p.resolve_stack(None)
+
+
+def _ready_provider(monkeypatch, tmp_path, docker):
+    (tmp_path / "config.json").write_text("{}")
+    args = tmp_path / "args.json"
+    args.write_text(json.dumps({"model": {"repo": "Qwen/Qwen3.8-27B-FP8"}, "args": {"seed": 0}}))
+    monkeypatch.setattr(cg.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(cg.subprocess, "run", lambda *a, **k: _done(0, "NVIDIA H100 80GB HBM3, 81559 MiB"))
+    monkeypatch.setattr(cg, "_docker", docker)
+    return cg.ContainerGpuProvider("img", str(tmp_path), str(args))
+
+
+def test_ready_provider_reports_interim_container_isolation(monkeypatch, tmp_path):
+    p = _ready_provider(monkeypatch, tmp_path, lambda *a, **k: _done(0, '{"nvidia":{}}'))
+    r = p.readiness()
+    assert r.safe_and_ready and r.untrusted_code_isolation and not r.simulated
+    iso = next(c for c in r.checks if c["id"] == "isolation")
+    assert "interim" in iso["detail"]
+    champ = p.resolve_stack(None)
+    assert isinstance(champ, RealStack) and champ.image is None and champ.served_model == "qwen3.8-27b-fp8"
+
+
+def test_patch_that_does_not_apply_is_a_build_failure(monkeypatch, tmp_path):
+    calls = []
+
+    def docker(*a, **k):
+        calls.append(a)
+        if a[:2] == ("image", "inspect") and a[2].startswith("ramcove-cand"):
+            return _done(1)  # no cached candidate image
+        if a and a[0] == "run":
+            assert "--network" in a and a[a.index("--network") + 1] == "none"
+            return _done(1, "", "Hunk #1 FAILED")
+        return _done(0, '{"nvidia":{}}')
+
+    p = _ready_provider(monkeypatch, tmp_path, docker)
+    stack = p.resolve_stack(
+        _artifact("--- a/vllm/v1/core/x.py\n+++ b/vllm/v1/core/x.py\n@@ -1 +1 @@\n-a\n+b\n")
+    )
+    assert stack.screen_failure == "build_failure" and stack.image is None
+    assert any(c[:2] == ("rm", "-f") for c in calls)  # the build container never outlives the build
+
+
+def test_answer_line_takes_the_first_line_only():
+    assert answer_line("code-12345\n\nI found it in the register.") == "code-12345"
+    assert answer_line("**3, 9**\nbecause") == "3,9"
+    assert answer_line("Answer: 512.") == "512"
