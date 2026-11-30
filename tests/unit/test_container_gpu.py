@@ -31,6 +31,20 @@ def _done(rc: int = 0, out: str = "", err: str = "") -> subprocess.CompletedProc
     return subprocess.CompletedProcess([], rc, out, err)
 
 
+def test_docker_helper_captures_output_and_passes_input(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(cmd=cmd, **kw)
+        return _done(0, "out")
+
+    monkeypatch.setattr(cg.subprocess, "run", fake_run)
+    r = cg._docker("info", input_text="patch", timeout=7)
+    assert r.stdout == "out" and seen["cmd"] == ["docker", "info"]
+    assert seen["capture_output"] is True and seen["text"] is True and seen["input"] == "patch"
+    assert seen["timeout"] == 7 and seen["check"] is False
+
+
 def test_engine_flags_turn_booleans_into_bare_flags():
     flags = cg.engine_flags(
         {"max-model-len": 32768, "enable-prefix-caching": True, "off": False, "none": None}
@@ -53,6 +67,8 @@ def test_engine_container_is_hardened():
         "--gpus device=0",
     ):
         assert flag in joined, flag
+    for scratch in ("/tmp:", "/root/.cache:", "/root/.triton:", "/root/.config:"):
+        assert args[args.index(next(a for a in args if a.startswith(scratch))) - 1] == "--tmpfs", scratch
     assert "--privileged" not in args and "host" not in args
 
 

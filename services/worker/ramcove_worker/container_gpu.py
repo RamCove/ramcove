@@ -41,8 +41,9 @@ _KV_GIB = re.compile(r"Available KV cache memory: ([\d.]+) GiB")
 
 
 def _docker(*args: str, input_text: str | None = None, timeout: float = 600) -> subprocess.CompletedProcess:
-    return subprocess.run(  # noqa: S603
-        ["docker", *args],  # noqa: S607 - the Docker CLI from the worker host PATH input=input_text, capture_output=True, text=True, timeout=timeout, check=False
+    cmd = ["docker", *args]  # the Docker CLI from the worker host's PATH
+    return subprocess.run(  # noqa: S603, S607
+        cmd, input=input_text, capture_output=True, text=True, timeout=timeout, check=False
     )
 
 
@@ -66,7 +67,8 @@ def hardened_run_args(name: str, image: str, model_dir: str, gpu: str) -> list[s
         "--gpus", f"device={gpu}",
         "--network", NETWORK,
         "--read-only",
-        "--tmpfs", "/tmp:rw,size=16g",  # noqa: S108 - a tmpfs inside the container "--tmpfs", "/root/.cache:rw,size=16g",
+        "--tmpfs", "/tmp:rw,size=16g",  # noqa: S108 - a tmpfs inside the container, not a host path
+        "--tmpfs", "/root/.cache:rw,size=16g",
         "--tmpfs", "/root/.triton:rw,size=4g", "--tmpfs", "/root/.config:rw,size=64m",
         "--shm-size", "16g",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
