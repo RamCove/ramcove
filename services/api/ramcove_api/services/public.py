@@ -185,6 +185,7 @@ def overview(ctx: AppContext) -> dict:
                 "status": champ.status,
                 "capacity_milli_rps": champ.capacity_milli_rps,
                 "capacity_measured": champ.capacity_measured,
+                "capacity_simulated": _calibration_simulated(conn),
                 "bound_gain_ppm": champ.bound_gain_ppm,
                 **champion_measurement(conn, champ),
                 "explain": (
@@ -227,6 +228,7 @@ def overview(ctx: AppContext) -> dict:
                 "observed_at": obs.observed_at,
             },
             "incidents": inc,
+            "gpu": gpu_workers(conn),
             "meta": meta(ctx),
         }
 
@@ -846,6 +848,25 @@ def king_slots_view(conn, ctx: AppContext, profile_id: str) -> tuple[list[dict],
             }
         )
     return view, holders
+
+
+def _calibration_simulated(conn) -> bool:
+    """Whether the champion's latest fixed score came from a simulated worker (no calibration yet counts as
+    simulated: nothing real has been measured)."""
+    row = conn.execute(
+        select(jobs.c.simulated)
+        .where(jobs.c.stage == "calibration", jobs.c.status == "done")
+        .order_by(jobs.c.updated_at.desc())
+        .limit(1)
+    ).first()
+    return True if row is None else bool(row.simulated)
+
+
+def gpu_workers(conn) -> dict:
+    """Enabled workers by kind: real GPU workers versus the simulated provider."""
+    rows = conn.execute(select(workers.c.provider).where(workers.c.enabled.is_(True))).all()
+    sim = sum(1 for r in rows if r.provider.startswith("simulated"))
+    return {"real": len(rows) - sim, "simulated": sim}
 
 
 def champion_measurement(conn, champ) -> dict:

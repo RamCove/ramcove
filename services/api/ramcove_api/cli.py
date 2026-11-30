@@ -1,4 +1,5 @@
-"""Local administration: migrate, seed, reset, export the OpenAPI document, run a controller tick."""
+"""Local administration: migrate, seed, reset, export the OpenAPI document, run a controller tick, and
+register, enable or disable evaluation workers."""
 
 from __future__ import annotations
 
@@ -15,6 +16,44 @@ from .config import ROOT, load_settings
 from .main import build_context, create_app
 from .services import seed as seed_svc
 from .services.control import tick
+
+
+def _workers(ctx, args) -> dict:
+    """Register a worker under the operator's validator, or switch one on or off."""
+    from sqlalchemy import select, update
+
+    from .store.db import tx
+    from .store.schema import profile_versions, workers
+
+    with tx(ctx.engine) as conn:
+        if args.cmd == "worker-add":
+            if conn.execute(select(workers.c.id).where(workers.c.id == args.worker_id)).first():
+                return {"added": False, "reason": f"{args.worker_id} already exists"}
+            validator = conn.execute(select(workers.c.validator).limit(1)).scalar()
+            profile_id = conn.execute(select(profile_versions.c.profile_id).limit(1)).scalar()
+            if not (validator and profile_id):
+                return {
+                    "added": False,
+                    "reason": "seed the database first (no operator validator or profile)",
+                }
+            conn.execute(
+                workers.insert().values(
+                    id=args.worker_id,
+                    validator=validator,
+                    profile_id=profile_id,
+                    provider=args.provider,
+                    public_key=args.public_key,
+                    readiness={},
+                    ready=False,
+                    enabled=True,
+                )
+            )
+            return {"added": True, "worker": args.worker_id, "provider": args.provider}
+        enabled = args.cmd == "worker-enable"
+        n = conn.execute(
+            update(workers).where(workers.c.id == args.worker_id).values(enabled=enabled)
+        ).rowcount
+        return {"worker": args.worker_id, "enabled": enabled, "updated": bool(n)}
 
 
 def _alembic(url: str) -> Config:
@@ -34,6 +73,15 @@ def main(argv: list[str] | None = None) -> int:
     p_scen = sub.add_parser("scenario", help="seed a demo scenario by driving the real services")
     p_scen.add_argument("name", nargs="?", default="champion")
     p_scen.add_argument("--list", action="store_true")
+    p_wadd = sub.add_parser("worker-add", help="register an evaluation worker by its signing key")
+    p_wadd.add_argument("worker_id")
+    p_wadd.add_argument("public_key", help="the worker's ss58 address (its key never leaves the worker)")
+    p_wadd.add_argument("--provider", default="container-gpu")
+    for name, what in (
+        ("worker-enable", "let a worker take jobs"),
+        ("worker-disable", "stop giving a worker jobs"),
+    ):
+        sub.add_parser(name, help=what).add_argument("worker_id")
     p_openapi = sub.add_parser("openapi", help="write the OpenAPI document")
     p_openapi.add_argument("--out", default=str(ROOT / "var/openapi.json"))
     args = parser.parse_args(argv)
@@ -60,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
         print(seed_svc.seed_base(ctx))
     elif args.cmd == "tick":
         print(tick(ctx))
+    elif args.cmd in ("worker-add", "worker-enable", "worker-disable"):
+        print(json.dumps(_workers(ctx, args), indent=2))
     elif args.cmd == "scenario":
         from .services.scenarios import SCENARIOS
         from .services.scenarios import run as run_scenario

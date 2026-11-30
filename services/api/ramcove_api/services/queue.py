@@ -380,6 +380,9 @@ def complete(ctx: AppContext, worker_id: str, job_id: str, result: dict) -> dict
                     "pctl",
                     "answers",
                     "under_load",
+                    "kv_tokens",
+                    "peak_gpu_mib",
+                    "simulated",
                 )
                 if k in result
             }

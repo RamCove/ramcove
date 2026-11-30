@@ -39,6 +39,7 @@ type Overview = {
     status: string;
     capacity_milli_rps: number | null;
     capacity_measured: boolean;
+    capacity_simulated?: boolean;
     bound_gain_ppm: number | null;
     explain: string;
   };
@@ -73,6 +74,7 @@ type Overview = {
     observed_at: string;
   } | null;
   incidents: { id: string; severity: string; title: string; summary: string }[];
+  gpu?: { real: number; simulated: number };
 };
 
 type Profile = {
@@ -123,7 +125,7 @@ export default async function HomePage() {
       <Principles margin={margin} clearWin={clearWin} />
       <LiveBoard data={data} />
       <Audiences />
-      <WhatIsReal />
+      <WhatIsReal realGpu={(data?.gpu?.real ?? 0) > 0} />
       <Closing />
     </div>
   );
@@ -241,9 +243,15 @@ function ChampionPanel({ data }: { data: Overview }) {
             {data.profile.title}
           </p>
         </div>
-        <SimulatedTag
-          what={champion.capacity_measured ? "simulated score" : "estimate"}
-        />
+        {champion.capacity_measured && champion.capacity_simulated === false ? (
+          <Pill tone="ok" title="Measured on a real H100 worker">
+            measured on a real H100
+          </Pill>
+        ) : (
+          <SimulatedTag
+            what={champion.capacity_measured ? "simulated score" : "estimate"}
+          />
+        )}
       </div>
 
       <div className="px-6 py-6">
@@ -750,8 +758,8 @@ function LiveBoard({ data }: { data: Overview }) {
             </div>
             <p className="mt-6 text-[13px] leading-relaxed text-muted">
               Weight plans are published as proposals in simulation mode and set
-              through commit-reveal in network mode. The kings receive the
-              miner allocation only, never operator or validator emissions.
+              through commit-reveal in network mode. The kings receive the miner
+              allocation only, never operator or validator emissions.
             </p>
           </div>
         </div>
@@ -912,26 +920,38 @@ function Audiences() {
   );
 }
 
-function WhatIsReal() {
+function WhatIsReal({ realGpu = false }: { realGpu?: boolean }) {
   const working = [
     "Competition rules, queue order and the promotion barrier",
     "Free admission, the signed admission record and the audit chain",
     "Race-safe accounting on PostgreSQL",
     "Reading finalized Bittensor blocks",
+    ...(realGpu
+      ? [
+          "GPU evaluation on a real H100: vLLM in a container per submission (interim isolation, not yet the VM boundary)",
+        ]
+      : []),
   ];
-  const simulated = [
-    "GPU workers: the simulated provider here; network mode runs H100 VMs",
-    "Chain and beacon: the dev chain here; network mode reads the chain",
-    "Workers evaluate the trusted repository fixtures in simulation mode",
-    "Thresholds are provisional until calibrated on the profile's hardware",
-  ];
+  const simulated = realGpu
+    ? [
+        "Chain and beacon: the dev chain here; network mode reads the chain",
+        "Thresholds are provisional until calibrated on the profile's hardware",
+      ]
+    : [
+        "GPU workers: the simulated provider here; network mode runs H100 VMs",
+        "Chain and beacon: the dev chain here; network mode reads the chain",
+        "Workers evaluate the trusted repository fixtures in simulation mode",
+        "Thresholds are provisional until calibrated on the profile's hardware",
+      ];
   return (
     <Section
       index="06"
       label="Status"
       title={
         <>
-          Running in simulation mode,{" "}
+          {realGpu
+            ? "A real H100 evaluates; the chain is still simulated,"
+            : "Running in simulation mode,"}{" "}
           <span className="display-accent">every number labelled.</span>
         </>
       }
@@ -945,7 +965,11 @@ function WhatIsReal() {
       <div className="grid gap-5 md:grid-cols-2">
         <StatusList title="Running now" tone="ok" items={working} />
         <StatusList
-          title="Simulation mode, and what network mode runs"
+          title={
+            realGpu
+              ? "Still simulated"
+              : "Simulation mode, and what network mode runs"
+          }
           tone="sim"
           items={simulated}
         />
