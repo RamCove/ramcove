@@ -36,6 +36,8 @@ from .isolation import IsolationUnavailable, Readiness, read_patch_from_artifact
 NETWORK = "ramcove-eval"
 SITE_PACKAGES = "/usr/local/lib/python3.12/dist-packages"
 START_TIMEOUT_S = 900.0
+START_ATTEMPTS = 2
+LOG_DIR = Path(os.environ.get("RAMCOVE_ENGINE_LOG_DIR", "/var/log/ramcove-engine"))
 _KV_TOKENS = re.compile(r"GPU KV cache size: ([\d,]+) tokens")
 _KV_GIB = re.compile(r"Available KV cache memory: ([\d.]+) GiB")
 
@@ -140,33 +142,7 @@ class ContainerEngine:
                 full = self.full_kv_bytes[image]
             args.pop("gpu-memory-utilization", None)
             args["kv-cache-memory-bytes"] = int(full * kv_share)
-        name = f"ramcove-engine-{int(time.time())}"
-        cmd = [*hardened_run_args(name, image, self.model_dir, self.gpu), "--model", "/model",
-               "--served-model-name", self.served_model,
-               "--host", "0.0.0.0",  # noqa: S104 - inside the container, on the internal network only
-               "--port", "8000", *engine_flags(args)]  # fmt: skip
-        r = _docker(*cmd)
-        if r.returncode != 0:
-            raise EngineStartFailed(r.stderr.strip()[-400:])
-        ip = _docker(
-            "inspect", "-f", f'{{{{(index .NetworkSettings.Networks "{NETWORK}").IPAddress}}}}', name
-        ).stdout.strip()
-        url = f"http://{ip}:8000"
-        deadline = time.monotonic() + START_TIMEOUT_S
-        while time.monotonic() < deadline:
-            if self._healthy(url):
-                break
-            state = _docker("inspect", "-f", "{{.State.Running}}", name).stdout.strip()
-            if state != "true":
-                tail = _docker("logs", "--tail", "40", name).stderr[-1500:]
-                _docker("rm", "-f", name)
-                raise EngineStartFailed(f"engine exited during start: {tail}")
-            time.sleep(5)
-        else:
-            _docker("rm", "-f", name)
-            raise EngineStartFailed(f"engine not healthy within {int(START_TIMEOUT_S)} s")
-        logs = _docker("logs", name)
-        text = logs.stdout + logs.stderr
+        url, name, text = self._start_with_retry(image, args)
         if kv_share >= 0.9999:
             m = _KV_TOKENS.search(text)
             stack.kv_tokens = int(m.group(1).replace(",", "")) if m else stack.kv_tokens
@@ -175,6 +151,69 @@ class ContainerEngine:
                 self.full_kv_bytes[image] = int(float(g.group(1)) * 2**30)
         self.current, self.url, self._name = key, url, name
         return url
+
+    def _start_with_retry(self, image: str, args: dict[str, Any]) -> tuple[str, str, str]:
+        """Start an engine; one retry, because a start can fail for reasons that are not the stack's own (GPU
+        memory not yet released by the previous engine). The second failure is reported."""
+        last: EngineStartFailed | None = None
+        for attempt in range(START_ATTEMPTS):
+            self._wait_gpu_free()
+            try:
+                return self._start_once(image, args)
+            except EngineStartFailed as e:
+                last = e
+                time.sleep(10 * (attempt + 1))
+        assert last is not None
+        raise last
+
+    def _wait_gpu_free(self, limit_mib: int = 2048, timeout_s: float = 120) -> None:
+        """The previous engine's memory must be back before the next measures free memory at start."""
+        exe = shutil.which("nvidia-smi") or "nvidia-smi"
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            out = subprocess.run(  # noqa: S603
+                [exe, "-i", self.gpu, "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=10, check=False,
+            ).stdout.strip()  # fmt: skip
+            if out.isdigit() and int(out) <= limit_mib:
+                return
+            time.sleep(3)
+
+    def _start_once(self, image: str, args: dict[str, Any]) -> tuple[str, str, str]:
+        name = f"ramcove-engine-{int(time.time() * 1000)}"
+        cmd = [*hardened_run_args(name, image, self.model_dir, self.gpu), "--model", "/model",
+               "--served-model-name", self.served_model,
+               "--host", "0.0.0.0",  # noqa: S104 - inside the container, on the internal network only
+               "--port", "8000", *engine_flags(args)]  # fmt: skip
+        r = _docker(*cmd)
+        if r.returncode != 0:
+            raise EngineStartFailed(r.stderr.strip()[-400:])
+        fmt = f'{{{{(index .NetworkSettings.Networks "{NETWORK}").IPAddress}}}}'
+        url = ""
+        deadline = time.monotonic() + START_TIMEOUT_S
+        while time.monotonic() < deadline:
+            if not url:  # the address can appear a moment after the container starts
+                ip = _docker("inspect", "-f", fmt, name).stdout.strip()
+                url = f"http://{ip}:8000" if ip else ""
+            if url and self._healthy(url):
+                logs = _docker("logs", name)
+                return url, name, logs.stdout + logs.stderr
+            if _docker("inspect", "-f", "{{.State.Running}}", name).stdout.strip() != "true":
+                raise EngineStartFailed(f"engine exited during start: {self._keep_log(name)}")
+            time.sleep(5)
+        raise EngineStartFailed(f"engine not healthy within {int(START_TIMEOUT_S)} s: {self._keep_log(name)}")
+
+    def _keep_log(self, name: str) -> str:
+        """Save a failed engine's whole log on the worker, remove the container, return the log's tail."""
+        logs = _docker("logs", name)
+        text = logs.stdout + logs.stderr
+        _docker("rm", "-f", name)
+        try:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            (LOG_DIR / f"{name}.log").write_text(text)
+        except OSError:
+            pass
+        return text[-1500:]
 
     def peak_mib(self) -> int:
         return self.sampler.take_peak()

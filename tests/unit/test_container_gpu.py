@@ -128,3 +128,44 @@ def test_answer_line_takes_the_first_line_only():
     assert answer_line("code-12345\n\nI found it in the register.") == "code-12345"
     assert answer_line("**3, 9**\nbecause") == "3,9"
     assert answer_line("Answer: 512.") == "512"
+
+
+def _engine(monkeypatch):
+    eng = cg.ContainerEngine("img", "/models/m", "served", {"seed": 0})
+    monkeypatch.setattr(eng, "_wait_gpu_free", lambda *a, **k: None)
+    monkeypatch.setattr(cg.time, "sleep", lambda _s: None)
+    return eng
+
+
+def test_a_failed_start_is_retried_once(monkeypatch):
+    eng = _engine(monkeypatch)
+    calls = []
+
+    def once(image, args):
+        calls.append(image)
+        if len(calls) == 1:
+            raise cg.EngineStartFailed("GPU memory still held by the previous engine")
+        return "http://10.0.0.2:8000", "e2", "GPU KV cache size: 1,000 tokens"
+
+    monkeypatch.setattr(eng, "_start_once", once)
+    assert eng._start_with_retry("img", {})[0] == "http://10.0.0.2:8000" and len(calls) == 2
+
+
+def test_two_failed_starts_are_reported(monkeypatch):
+    eng = _engine(monkeypatch)
+    monkeypatch.setattr(
+        eng, "_start_once", lambda *a: (_ for _ in ()).throw(cg.EngineStartFailed("broken patch"))
+    )
+    with pytest.raises(cg.EngineStartFailed, match="broken patch"):
+        eng._start_with_retry("img", {})
+
+
+def test_a_champion_that_cannot_start_is_an_infrastructure_failure():
+    from ramcove_worker import runner
+
+    class Provider:
+        def resolve_stack(self, artifact):
+            raise cg.EngineStartFailed("no GPU memory")
+
+    out = runner.execute({"champion": {}, "stage": "calibration"}, Provider(), None, lambda sha: b"")
+    assert "infra_failure" in out and "engine did not start" in out["infra_failure"]

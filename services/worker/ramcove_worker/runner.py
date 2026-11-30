@@ -8,6 +8,7 @@ from typing import Any
 
 from ramcove_evaluator import pipeline
 from ramcove_evaluator.bank import build_bank
+from ramcove_evaluator.realengine import EngineStartFailed
 from ramcove_evaluator.target import StackParams
 from ramcove_protocol.rules import ProfileVersion
 
@@ -62,6 +63,10 @@ def execute(
         return {"infra_failure": f"unknown stage {stage}"}
     except IsolationUnavailable as e:
         return {"infra_failure": f"isolation unavailable: {e}"}
+    except (
+        EngineStartFailed
+    ) as e:  # outside screening (where it is the candidate's no_start), never the miner's fault
+        return {"infra_failure": f"engine did not start: {str(e)[-300:]}"}
     except pipeline.CalibrationMissing as e:
         return {"infra_failure": str(e)}
 

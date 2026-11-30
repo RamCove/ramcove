@@ -9,6 +9,7 @@ import tarfile
 
 import pytest
 from fastapi.testclient import TestClient
+from ramcove_api.config import ROOT
 from ramcove_api.main import create_app
 from ramcove_miner import cli as miner_cli
 
@@ -23,6 +24,9 @@ from .helpers import (
     state,
     submit_fixture,
 )
+
+# the engine commit the active profile pins (read, not hard-coded, so an engine update does not break this)
+ENGINE_COMMIT = json.loads((ROOT / "config/profiles/ramcove-p1@1.1.0.json").read_text())["engine"]["commit"]
 
 pytestmark = pytest.mark.db
 
@@ -55,7 +59,7 @@ def promote_one(ctx) -> str:
 def test_while_the_baseline_holds_the_crown_there_is_nothing_to_apply(ctx):
     public = TestClient(create_app(ctx), base_url="https://testserver", headers=PUBLIC)
     b = public.get("/v1/champion-code").json()
-    assert b["engine"]["commit"] == "98dff2a81d747d1dba01a47f939f48c3526d4206"
+    assert b["engine"]["commit"] == ENGINE_COMMIT
     assert b["current_champion_version"] == 0 and b["patches"] == []
     assert b["engine_args"]["status"].startswith("provisional")
     assert public.get("/v1/baseline").status_code == 404  # RamCove does not host the engine
@@ -81,4 +85,4 @@ def test_a_promoted_champions_code_is_public_and_the_miner_tool_writes_it(ctx, t
     stack = json.loads((out / "stack.json").read_text())
     assert [p["file"] for p in stack["patches"]] == ["01-champion-v1.diff"]
     assert (out / "01-champion-v1.diff").read_text().startswith("diff --git a/vllm/v1/core/block_pool.py")
-    assert "apply them in order to vllm-project/vllm at 98dff2a8" in capsys.readouterr().out
+    assert f"apply them in order to vllm-project/vllm at {ENGINE_COMMIT[:8]}" in capsys.readouterr().out
