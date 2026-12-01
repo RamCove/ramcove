@@ -11,8 +11,11 @@ import json
 import pytest
 from ramcove_api.services import public, queue
 from ramcove_api.services.context import ServiceError
+from ramcove_api.store.db import tx
+from ramcove_api.store.schema import jobs
 from ramcove_evaluator import pipeline
 from ramcove_worker.runner import execute
+from sqlalchemy import select
 
 from .helpers import (
     admit_submission,
@@ -137,3 +140,50 @@ def test_the_dashboard_shows_the_workflow_itself(ctx):
     with_checks = next(w for w in d["workflow"] if w["key"] == "winner_checks")
     # what a miner books covers screening and one evaluation; the winner checks come from the reserve
     assert "2.41 GPU-hours" in booked["what"] and "reserve" in with_checks["what"]
+
+
+def test_a_calibration_reports_every_run_and_shows_as_running(ctx):
+    """A calibration measures the champion for hours and belongs to no submission; the dashboard still lists
+    it as running, run by run, and drops it once it is done."""
+    bring_workers_online(ctx)
+    payload = queue.lease_next(ctx, "w-op-1")
+    assert payload["stage"] == "calibration"
+    running = public.dashboard(ctx)["running"]
+    cal = next(r for r in running if r.get("kind") == "calibration")
+    assert cal["submission_id"] is None and cal["worker"] == "w-op-1"
+    assert cal["current_stage"]["stage"] == "calibration"
+
+    seen: list[dict] = []
+
+    def report(event: dict) -> None:
+        seen.append(event)
+        queue.progress(ctx, "w-op-1", payload["job_id"], event)
+        if event["step"] == "champion_score" and event.get("run") == 1:
+            row = next(r for r in public.dashboard(ctx)["running"] if r.get("kind") == "calibration")
+            assert row["current_stage"]["progress_label"] == (
+                "Measuring the champion's fixed score: run 1 at 0.500 req/s (8-minute reading window)"
+            )
+
+    result = execute(payload, provider(), profile(ctx), lambda sha: artifact_bytes(ctx, sha), report)
+    runs = [e for e in seen if e["step"] == "champion_score" and "run" in e]
+    assert [e["run"] for e in runs[:3]] == [1, 2, 3]
+    assert any(e["confirm"] and e["window_s"] == 1200 for e in runs)  # the score is confirmed on 20 minutes
+    assert any(e["step"] == "champion_tight_score" and "run" in e for e in seen)
+    queue.complete(ctx, "w-op-1", payload["job_id"], json.loads(json.dumps(result, default=list)))
+    assert not [r for r in public.dashboard(ctx)["running"] if r.get("kind") == "calibration"]
+
+
+def test_a_job_its_worker_abandoned_is_released_when_the_worker_asks_for_work(ctx):
+    """A worker runs one job at a time. If it asks for work while holding a lease, it restarted or lost that
+    job: the job is released and retried at once instead of sitting leased for up to a day."""
+    bring_workers_online(ctx)
+    first = queue.lease_next(ctx, "w-op-1")
+    assert first["stage"] == "calibration"
+    again = queue.lease_next(ctx, "w-op-1")  # the worker restarted mid-calibration
+    assert again["job_id"] == first["job_id"]  # released, retried under the usual limit
+    with tx(ctx.engine) as conn:
+        assert conn.execute(select(jobs.c.attempts).where(jobs.c.id == first["job_id"])).scalar() == 2
+    third = queue.lease_next(ctx, "w-op-1")  # past the retry limit: that job fails, a fresh one starts
+    assert third["stage"] == "calibration" and third["job_id"] != first["job_id"]
+    with tx(ctx.engine) as conn:
+        assert conn.execute(select(jobs.c.status).where(jobs.c.id == first["job_id"])).scalar() == "failed"

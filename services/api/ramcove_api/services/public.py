@@ -60,10 +60,18 @@ def progress_label(p: dict | None) -> str | None:
         return f"Winner check: real conversations at {rate}"
     if step == "soak":
         return f"Winner check: {p.get('minutes', 60)}-minute soak at {rate}"
-    if step == "champion_score":
-        return f"Measuring the champion's fixed score, from {rate}"
-    if step == "champion_tight_score":
-        return f"Measuring the champion's score at the tighter cache budget, from {rate}"
+    if step in ("champion_score", "champion_tight_score"):
+        what = (
+            "the champion's fixed score"
+            if step == "champion_score"
+            else "the champion's score at the tighter cache budget"
+        )
+        if run is None:
+            return f"Measuring {what}, from {rate}"
+        window = p.get("window_s")
+        kind = "confirmation" if p.get("confirm") else "reading"
+        span = f" ({int(window) // 60}-minute {kind} window)" if window else ""
+        return f"Measuring {what}: run {run} at {rate}{span}"
     return None
 
 
@@ -1062,9 +1070,8 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             "counts": counts,
             "total": sum(counts.values()),
             "workflow": workflow(profile),
-            "running": [
-                i for i in items if i["current_stage"] and i["current_stage"].get("status") == "leased"
-            ],
+            "running": running_calibrations(conn, profile.profile_id)
+            + [i for i in items if i["current_stage"] and i["current_stage"].get("status") == "leased"],
             "items": items,
             "rejection_reasons": sorted(reasons.values(), key=lambda e: -e["count"]),
             "miners": [
@@ -1074,6 +1081,38 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             "simulated": True,
             "generated_at": now(),
         }
+
+
+def running_calibrations(conn, profile_id: str) -> list[dict]:
+    """Calibrations on a GPU now, shaped like a running submission so the dashboard lists them with the rest.
+    A calibration belongs to no submission: it measures the champion's fixed score on one worker, which every
+    challenger on that worker is then compared with."""
+    return [
+        {
+            "submission_id": None,
+            "kind": "calibration",
+            "worker": j.lease_worker,
+            "hotkey": None,
+            "lineage": "calibration",
+            "method": f"Champion v{j.champion_version} calibration on {j.lease_worker}",
+            "mechanism": None,
+            "trusted_fixture": None,
+            "state": "calibrating",
+            "state_label": "Measuring the champion's fixed score on this worker",
+            "current_stage": {
+                "stage": "calibration",
+                "status": j.status,
+                "progress": j.progress,
+                "progress_label": progress_label(j.progress),
+                "progress_at": j.progress_at,
+            },
+        }
+        for j in conn.execute(
+            select(jobs)
+            .where(jobs.c.profile_id == profile_id, jobs.c.stage == "calibration", jobs.c.status == "leased")
+            .order_by(jobs.c.created_at)
+        )
+    ]
 
 
 def champion_stack(conn, profile_id: str, version: int) -> list[dict]:

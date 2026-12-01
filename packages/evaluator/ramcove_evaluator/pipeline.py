@@ -36,6 +36,7 @@ from .capacity import confirmed_capacity, reading_capacity
 from .loadgen import (
     CONFIRM_WINDOW_S,
     CTL_WINDOW_S,
+    READING_WINDOW_S,
     SOAK_WINDOW_S,
     accuracy_gate,
     accuracy_under_load,
@@ -257,12 +258,29 @@ def screen(
     }
 
 
-def _capacity(params: StackParams, base_rps: float, profile: ProfileVersion, seed: str, budget: float):
+def _capacity(
+    params: StackParams,
+    base_rps: float,
+    profile: ProfileVersion,
+    seed: str,
+    budget: float,
+    on_progress: Reporter | None = None,
+    step: str | None = None,
+):
     runs: dict[str, object] = {}
 
     def run(rate: float, label: str) -> bool:
         # the champion's score is confirmed on full 20-minute windows; the search itself uses reading windows
         window = CONFIRM_WINDOW_S if label.startswith("confirm") else None
+        if step:
+            send(
+                on_progress,
+                step,
+                run=len(runs) + 1,
+                rate_milli_rps=int(rate * 1000),
+                confirm=window is not None,
+                window_s=int(window or READING_WINDOW_S),
+            )
         logs, g = _run(
             params,
             f"{seed}:{label}",
@@ -285,7 +303,15 @@ def _confirmation_accuracy(runs: dict) -> dict:
     return {"correct": correct, "offered": offered}
 
 
-def _fixed_score(champion: StackParams, start_rps: float, profile: ProfileVersion, seed: str, budget: float):
+def _fixed_score(
+    champion: StackParams,
+    start_rps: float,
+    profile: ProfileVersion,
+    seed: str,
+    budget: float,
+    on_progress: Reporter | None = None,
+    step: str | None = None,
+):
     """The champion's score is recorded once and every challenger is compared with it, so it must not come back
     empty. The grid reaches only about 22% below its starting rate; if nothing confirms, search again from a
     quarter lower, twice at most."""
@@ -293,7 +319,13 @@ def _fixed_score(champion: StackParams, start_rps: float, profile: ProfileVersio
     for attempt in range(3):
         start = start_rps * 0.75**attempt
         cap, runs = _capacity(
-            champion, start, profile, seed + (f":retry{attempt}" if attempt else ""), budget
+            champion,
+            start,
+            profile,
+            seed + (f":retry{attempt}" if attempt else ""),
+            budget,
+            on_progress,
+            step,
         )
         if cap.capacity_rps:
             break
@@ -313,11 +345,19 @@ def calibrate(
     current bank, which are refreshed when the bank rotates."""
     seed = f"{bank.traffic_seed}:{seed}"
     send(on_progress, "champion_score", rate_milli_rps=int(base_rps * 1000))
-    cap, cap_runs = _fixed_score(champion, base_rps, profile, seed, FULL_BUDGET_GIB)
+    cap, cap_runs = _fixed_score(
+        champion, base_rps, profile, seed, FULL_BUDGET_GIB, on_progress, "champion_score"
+    )
     send(on_progress, "champion_tight_score", rate_milli_rps=int((cap.capacity_rps or base_rps) * 800))
     # the smaller cache budget can only lower capacity, so search just below the full-budget score
     tight, _ = _fixed_score(
-        champion, (cap.capacity_rps or base_rps) * 0.8, profile, seed + ":tight", TIGHT_BUDGET_GIB
+        champion,
+        (cap.capacity_rps or base_rps) * 0.8,
+        profile,
+        seed + ":tight",
+        TIGHT_BUDGET_GIB,
+        on_progress,
+        "champion_tight_score",
     )
     ctl_rate = max(0.2, cap.capacity_rps * 2.0)
     send(on_progress, "short_request", rate_milli_rps=int(ctl_rate * 1000))

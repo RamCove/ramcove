@@ -94,6 +94,7 @@ def lease_next(ctx: AppContext, worker_id: str) -> dict | None:
         w = conn.execute(select(workers).where(workers.c.id == worker_id).with_for_update()).first()
         if w is None or not w.enabled:
             raise ServiceError("unknown_worker", "worker is not registered or disabled", 403)
+        release_abandoned(conn, ctx, worker_id)
         if not w.ready:
             return None
         profile = ctx.profile(conn, w.profile_id)
@@ -166,6 +167,20 @@ def lease_next(ctx: AppContext, worker_id: str) -> dict | None:
                     continue
             return _lease(conn, ctx, job, worker_id, profile, champ)
         return None
+
+
+def release_abandoned(conn: Connection, ctx: AppContext, worker_id: str) -> int:
+    """A worker runs one job at a time, so a worker asking for work is no longer running any job it still
+    holds: it restarted or lost the job. Each such job is released now as an infrastructure failure (requeued
+    under the usual retry limit) instead of staying leased until its lease runs out, up to a day for a
+    calibration, while the worker sits idle."""
+    held = conn.execute(
+        select(jobs).where(jobs.c.status == "leased", jobs.c.lease_worker == worker_id).with_for_update()
+    ).all()
+    for job in held:
+        profile = ctx.profile_by_hash(conn, job.rule_hash)
+        _infra_failure(conn, ctx, job, profile, "abandoned: the worker asked for new work while holding it")
+    return len(held)
 
 
 def _lease(conn: Connection, ctx: AppContext, job, worker_id: str, profile, champ) -> dict:
@@ -318,7 +333,17 @@ PROGRESS_STEPS = {
     "champion_score",
     "champion_tight_score",
 }
-PROGRESS_FIELDS = {"done", "total", "reading", "run", "rate_milli_rps", "over_champion_ppm", "minutes"}
+PROGRESS_FIELDS = {
+    "done",
+    "total",
+    "reading",
+    "run",
+    "rate_milli_rps",
+    "over_champion_ppm",
+    "minutes",
+    "window_s",
+    "confirm",  # a bool, which is an int to isinstance: stored as true/false
+}
 
 
 def progress(ctx: AppContext, worker_id: str, job_id: str, event: dict) -> dict:
