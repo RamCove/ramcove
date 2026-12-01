@@ -68,6 +68,19 @@ function stepOf(item: {
   return null;
 }
 
+// a running submission, or a calibration (the champion measured on one worker), which has no submission
+type RunningItem = {
+  submission_id: string | null;
+  kind?: "calibration";
+  worker?: string | null;
+  hotkey: string | null;
+  lineage: string;
+  method: string | null;
+  trusted_fixture: string | null;
+  state: string;
+  current_stage: Dashboard["items"][number]["current_stage"];
+};
+
 type Dashboard = {
   profile: { id: string; version: string; title: string };
   champion: {
@@ -127,7 +140,7 @@ type Dashboard = {
     updated_at: string;
   }[];
   workflow: WorkflowStep[];
-  running: Dashboard["items"];
+  running: RunningItem[];
   rejection_reasons: { code: string; count: number; example: string | null }[];
   miners: {
     hotkey: string | null;
@@ -433,16 +446,25 @@ export default async function DashboardPage({
                     ? Math.round((p.done / p.total) * 100)
                     : null;
                 return (
-                  <li key={r.submission_id} className="py-3.5">
+                  <li
+                    key={r.submission_id ?? `calibration-${r.worker}`}
+                    className="py-3.5"
+                  >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <Link
-                        href={`/submissions/${r.submission_id}`}
-                        className="font-medium text-text hover:underline"
-                      >
-                        {r.method ?? r.trusted_fixture ?? r.lineage}
-                      </Link>
+                      {r.submission_id ? (
+                        <Link
+                          href={`/submissions/${r.submission_id}`}
+                          className="font-medium text-text hover:underline"
+                        >
+                          {r.method ?? r.trusted_fixture ?? r.lineage}
+                        </Link>
+                      ) : (
+                        <span className="font-medium text-text">
+                          {r.method ?? "Champion calibration"}
+                        </span>
+                      )}
                       <span className="num font-mono text-[11.5px] text-faint">
-                        {r.hotkey ?? "—"} ·{" "}
+                        {r.hotkey ?? r.worker ?? "—"} ·{" "}
                         {r.current_stage?.progress_at ? (
                           <TimeAgo at={r.current_stage.progress_at} />
                         ) : (
