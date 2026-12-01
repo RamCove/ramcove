@@ -1,7 +1,11 @@
 {
   "schema": "ramcove.engine_args/1",
-  "profile": "ramcove-p1-h100sxm-qwen38-27b-fp8@1.1.0",
-  "status": "provisional: measured on an H100 SXM on 2026-11-30, where gpu-memory-utilization 0.98 peaked at 80,332 MiB, above the profile ceiling of 80,023 MiB; 0.96 keeps it under. A full tuning sweep replaces these values in a later version",
+  "profile": "ramcove-p1-h100pcie-qwen38-27b-fp8@1.1.0",
+  "status": "provisional: first set on an H100 SXM on 2026-11-30 (the same 81,559 MiB of device memory), where gpu-memory-utilization 0.98 peaked at 80,332 MiB, above the profile ceiling of 80,023 MiB; 0.96 keeps it under. A full tuning sweep on the profile's H100 PCIe replaces these values in a later version",
+  "gpu": {
+    "name": "NVIDIA H100 PCIe",
+    "memory_mib": 81559
+  },
   "engine": {
     "repo": "vllm-project/vllm",
     "tag": "v0.34.0",

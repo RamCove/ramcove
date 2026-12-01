@@ -238,6 +238,15 @@ class ContainerEngine:
         self.current = self.url = None
 
 
+def gpu_matches(smi: str, spec: dict[str, Any]) -> bool:
+    """The GPU must be exactly the profile's: the same model name and device memory as nvidia-smi reports them.
+    Capacity is measured per GPU model, so a different H100 variant (SXM, PCIe, NVL) is a different profile."""
+    if not smi or not spec.get("name") or not spec.get("memory_mib"):
+        return False
+    name, _, memory = smi.partition(",")
+    return name.strip() == spec["name"] and memory.strip() == f"{spec['memory_mib']} MiB"
+
+
 class ContainerGpuProvider:
     name = "container-gpu"
 
@@ -247,6 +256,8 @@ class ContainerGpuProvider:
         cfg = json.loads(Path(engine_args_file).read_text()) if Path(engine_args_file).exists() else {}
         self.served_model = (cfg.get("model") or {}).get("repo", "model").split("/")[-1].lower()
         self.engine_args = cfg.get("args", {})
+        # the profile's GPU, pinned with the engine arguments (the profile records this file's hash)
+        self.gpu_spec: dict[str, Any] = cfg.get("gpu") or {}
         self._engine: ContainerEngine | None = None
 
     @property
@@ -277,8 +288,17 @@ class ContainerGpuProvider:
             [shutil.which("nvidia-smi") or "nvidia-smi", "-i", self.gpu, "--query-gpu=name,memory.total",
              "--format=csv,noheader"], capture_output=True, text=True, timeout=20, check=False,
         ).stdout.strip() if shutil.which("nvidia-smi") else ""  # fmt: skip
-        gpu_ok = "H100" in smi and "HBM3" in smi
-        checks.append(self._check("gpu", gpu_ok, smi or "no GPU visible"))
+        gpu_ok = gpu_matches(smi, self.gpu_spec)
+        want = (
+            f"{self.gpu_spec.get('name')}, {self.gpu_spec.get('memory_mib')} MiB"
+            if self.gpu_spec
+            else "no GPU named"
+        )
+        checks.append(
+            self._check(
+                "gpu", gpu_ok, smi if gpu_ok else f"{smi or 'no GPU visible'}; the profile needs {want}"
+            )
+        )
         model_ok = (Path(self.model_dir) / "config.json").exists()
         checks.append(self._check("model", model_ok, self.model_dir if model_ok else "model weights missing"))
         img_ok = docker_ok and _docker("image", "inspect", self.base_image, timeout=30).returncode == 0
@@ -352,7 +372,7 @@ class ContainerGpuProvider:
 
 def from_env() -> ContainerGpuProvider:
     root = Path(__file__).resolve().parents[3]
-    default_args = root / "config/engine_args/ramcove-p1-h100sxm-qwen38-27b-fp8@1.1.0.json"
+    default_args = root / "config/engine_args/ramcove-p1-h100pcie-qwen38-27b-fp8@1.1.0.json"
     return ContainerGpuProvider(
         os.environ.get("RAMCOVE_ENGINE_IMAGE", "vllm/vllm-openai:v0.34.0"),
         os.environ.get("RAMCOVE_MODEL_DIR", "/opt/ramcove/models/Qwen3.8-27B-FP8"),

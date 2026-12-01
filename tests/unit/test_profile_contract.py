@@ -14,7 +14,7 @@ from ramcove_api.config import ROOT
 from ramcove_protocol.rules import ProfileVersion
 
 PROFILE = ROOT / "config/profiles/ramcove-p1@1.1.0.json"
-ENGINE_ARGS = ROOT / "config/engine_args/ramcove-p1-h100sxm-qwen38-27b-fp8@1.1.0.json"
+ENGINE_ARGS = ROOT / "config/engine_args/ramcove-p1-h100pcie-qwen38-27b-fp8@1.1.0.json"
 
 
 @pytest.fixture(scope="module")
@@ -24,6 +24,12 @@ def raw() -> dict:
 
 def test_the_engine_arguments_in_use_are_the_ones_the_profile_hashes(raw):
     assert raw["engine"]["args_sha256"] == hashlib.sha256(ENGINE_ARGS.read_bytes()).hexdigest()
+
+
+def test_the_gpu_the_worker_requires_is_the_profiles_gpu(raw):
+    gpu = json.loads(ENGINE_ARGS.read_text())["gpu"]
+    assert raw["hardware"]["gpu"].startswith(gpu["name"] + " 80GB") and gpu["memory_mib"] == 81559
+    assert raw["profile_id"] == "ramcove-p1-h100pcie-qwen38-27b-fp8"
 
 
 def test_serving_mode_and_evaluator_are_pinned(raw):

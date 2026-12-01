@@ -27,6 +27,9 @@ def _artifact(patch: str) -> bytes:
     return gzip.compress(raw.getvalue())
 
 
+PCIE = {"name": "NVIDIA H100 PCIe", "memory_mib": 81559}
+
+
 def _done(rc: int = 0, out: str = "", err: str = "") -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess([], rc, out, err)
 
@@ -84,12 +87,12 @@ def test_readiness_fails_closed_without_docker(monkeypatch, tmp_path):
         p.resolve_stack(None)
 
 
-def _ready_provider(monkeypatch, tmp_path, docker):
+def _ready_provider(monkeypatch, tmp_path, docker, smi="NVIDIA H100 PCIe, 81559 MiB"):
     (tmp_path / "config.json").write_text("{}")
     args = tmp_path / "args.json"
-    args.write_text(json.dumps({"model": {"repo": "Qwen/Qwen3.8-27B-FP8"}, "args": {"seed": 0}}))
+    args.write_text(json.dumps({"model": {"repo": "Qwen/Qwen3.8-27B-FP8"}, "args": {"seed": 0}, "gpu": PCIE}))
     monkeypatch.setattr(cg.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(cg.subprocess, "run", lambda *a, **k: _done(0, "NVIDIA H100 80GB HBM3, 81559 MiB"))
+    monkeypatch.setattr(cg.subprocess, "run", lambda *a, **k: _done(0, smi))
     monkeypatch.setattr(cg, "_docker", docker)
     return cg.ContainerGpuProvider("img", str(tmp_path), str(args))
 
@@ -102,6 +105,35 @@ def test_ready_provider_reports_interim_container_isolation(monkeypatch, tmp_pat
     assert "interim" in iso["detail"]
     champ = p.resolve_stack(None)
     assert isinstance(champ, RealStack) and champ.image is None and champ.served_model == "qwen3.8-27b-fp8"
+
+
+@pytest.mark.parametrize(
+    ("smi", "spec", "ok"),
+    [
+        ("NVIDIA H100 PCIe, 81559 MiB", PCIE, True),
+        ("NVIDIA H100 80GB HBM3, 81559 MiB", PCIE, False),  # an SXM is a different profile
+        ("NVIDIA H100 NVL, 95830 MiB", PCIE, False),
+        ("NVIDIA H100 PCIe, 40000 MiB", PCIE, False),
+        ("", PCIE, False),
+        ("NVIDIA H100 PCIe, 81559 MiB", {}, False),  # engine arguments that name no GPU fail closed
+    ],
+)
+def test_the_gpu_must_be_exactly_the_profiles(smi, spec, ok):
+    assert cg.gpu_matches(smi, spec) is ok
+
+
+def test_a_worker_on_another_gpu_model_is_not_ready(monkeypatch, tmp_path):
+    p = _ready_provider(
+        monkeypatch,
+        tmp_path,
+        lambda *a, **k: _done(0, '{"nvidia":{}}'),
+        smi="NVIDIA H100 80GB HBM3, 81559 MiB",
+    )
+    r = p.readiness()
+    gpu = next(c for c in r.checks if c["id"] == "gpu")
+    assert not r.safe_and_ready and not gpu["ok"] and "NVIDIA H100 PCIe" in gpu["detail"]
+    with pytest.raises(IsolationUnavailable, match="gpu"):
+        p.resolve_stack(None)
 
 
 def test_patch_that_does_not_apply_is_a_build_failure(monkeypatch, tmp_path):
