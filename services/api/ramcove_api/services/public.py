@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 from datetime import timedelta
 from typing import Any
@@ -1141,17 +1142,29 @@ def champion_stack(conn, profile_id: str, version: int) -> list[dict]:
     return list(reversed(chain))
 
 
+def engine_args_for(profile) -> dict | None:
+    """The engine arguments file the profile pins by hash. A new profile version that keeps the same arguments
+    (1.2.0 changed only a latency allowance) pins the same file, so the file is found by its hash, not its name."""
+    want = profile.engine.args_sha256
+    if not want:
+        return None
+    for path in sorted((ROOT / "config" / "engine_args").glob("*.json")):
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() == want:
+            return json.loads(raw)
+    return None
+
+
 def champion_code(ctx: AppContext) -> dict:
     """What a miner downloads to build on the champion: the champion's patches in order (a few kilobytes), the
     engine commit they apply to, and the engine settings. RamCove does not host the engine itself."""
     with tx(ctx.engine) as conn:
         profile = ctx.profile(conn)
         champ = current_champion(conn, profile.profile_id)
-        path = ROOT / "config" / "engine_args" / f"{profile.profile_id}@{profile.version}.json"
         return {
             "engine": profile.engine.model_dump(),
             "model": {"repo": profile.model.repo, "revision": profile.model.revision},
-            "engine_args": json.loads(path.read_text()) if path.exists() else None,
+            "engine_args": engine_args_for(profile),
             "current_champion_version": champ.version,
             "patches": champion_stack(conn, profile.profile_id, champ.version),
         }

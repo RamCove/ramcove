@@ -62,6 +62,9 @@ def test_while_the_baseline_holds_the_crown_there_is_nothing_to_apply(ctx):
     assert b["engine"]["commit"] == ENGINE_COMMIT
     assert b["current_champion_version"] == 0 and b["patches"] == []
     assert b["engine_args"]["status"].startswith("provisional")
+    # the profile pins its engine arguments by hash, so a version that kept them (1.2.0) still serves them
+    assert b["engine_args"]["gpu"]["name"] == "NVIDIA H100 PCIe"
+    assert b["engine_args"]["args"]["gpu-memory-utilization"] == 0.94
     assert public.get("/v1/baseline").status_code == 404  # RamCove does not host the engine
     r = public.get("/v1/champions/0/artifact")
     assert r.status_code == 404 and r.json()["error"]["code"] == "baseline"
