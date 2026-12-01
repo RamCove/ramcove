@@ -92,7 +92,15 @@ def test_only_the_lease_holder_may_report_and_only_known_steps(ctx):
     stored = queue.progress(
         ctx, "w-op-1", payload["job_id"], {"step": "quality", "done": 300, "total": 4000, "note": "<b>"}
     )
+    started = stored["progress"].pop("step_started_at")  # stamped by the API, not taken from the worker
     assert stored["progress"] == {"step": "quality", "done": 300, "total": 4000}
+    # the same step again keeps its start; a new step starts its own clock
+    same = queue.progress(ctx, "w-op-1", payload["job_id"], {"step": "quality", "done": 400, "total": 4000})
+    assert same["progress"]["step_started_at"] == started
+    nxt = queue.progress(
+        ctx, "w-op-1", payload["job_id"], {"step": "reading", "run": 1, "step_started_at": "x"}
+    )
+    assert nxt["progress"]["step_started_at"] not in (started, "x")
 
 
 def test_an_evaluation_reports_every_part_of_the_workflow(ctx):
@@ -163,6 +171,16 @@ def test_a_calibration_reports_every_run_and_shows_as_running(ctx):
             assert row["current_stage"]["progress_label"] == (
                 "Measuring the champion's fixed score: run 1 at 0.500 req/s (8-minute reading window)"
             )
+            # and, for people watching: step 1 of 4, what is happening now, how long it has run, when it ends
+            t = row["current_stage"]["timeline"]
+            assert (t["step"], t["steps"]) == (1, 4)
+            assert [s["state"] for s in t["plan"]] == ["current", "next", "next", "next"]
+            assert t["now"] == "Search run 1: 8-minute run at 0.500 req/s"
+            assert t["started_at"] <= t["activity"]["started_at"] < t["finish_at"]
+        if event["step"] == "short_request":
+            row = next(r for r in public.dashboard(ctx)["running"] if r.get("kind") == "calibration")
+            t = row["current_stage"]["timeline"]
+            assert t["step"] == 3 and [s["state"] for s in t["plan"]] == ["done", "done", "current", "next"]
 
     result = execute(payload, provider(), profile(ctx), lambda sha: artifact_bytes(ctx, sha), report)
     runs = [e for e in seen if e["step"] == "champion_score" and "run" in e]

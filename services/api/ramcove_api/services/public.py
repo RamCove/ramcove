@@ -33,6 +33,7 @@ from ..store.schema import (
 from . import banks
 from .context import AppContext, ServiceError
 from .queue import current_champion, king_queue
+from .running import running_view
 
 
 def progress_label(p: dict | None) -> str | None:
@@ -978,6 +979,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             ):
                 live_jobs.setdefault(j.submission_id, j)
         items = []
+        at = now()
         for r in rows:
             art = arts.get(r.artifact_sha256)
             job = live_jobs.get(r.id)
@@ -997,9 +999,16 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                     else {
                         "stage": job.stage,
                         "status": job.status,
+                        "worker": job.lease_worker if job.status == "leased" else None,
                         "progress": job.progress,
                         "progress_label": progress_label(job.progress),
                         "progress_at": job.progress_at,
+                        # while leased, updated_at is the lease time (progress events do not touch it)
+                        "timeline": running_view(
+                            job.stage, job.progress, job.progress_at, job.updated_at, at, profile
+                        )
+                        if job.status == "leased"
+                        else None,
                     },
                     "first_gain_ppm": r.first_gain_ppm,
                     "bound_gain_ppm": r.bound_gain_ppm,
@@ -1053,7 +1062,12 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             ),
         )
         return {
-            "profile": {"id": profile.profile_id, "version": profile.version, "title": profile.title},
+            "profile": {
+                "id": profile.profile_id,
+                "version": profile.version,
+                "title": profile.title,
+                "gpu": profile.hardware.gpu.split(" (")[0],
+            },
             "champion": {
                 "version": champ.version,
                 "author": mask_hotkey(champ.author_hotkey),
@@ -1071,7 +1085,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             "counts": counts,
             "total": sum(counts.values()),
             "workflow": workflow(profile),
-            "running": running_calibrations(conn, profile.profile_id)
+            "running": running_calibrations(conn, profile, at)
             + [i for i in items if i["current_stage"] and i["current_stage"].get("status") == "leased"],
             "items": items,
             "rejection_reasons": sorted(reasons.values(), key=lambda e: -e["count"]),
@@ -1084,7 +1098,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
         }
 
 
-def running_calibrations(conn, profile_id: str) -> list[dict]:
+def running_calibrations(conn, profile, at) -> list[dict]:
     """Calibrations on a GPU now, shaped like a running submission so the dashboard lists them with the rest.
     A calibration belongs to no submission: it measures the champion's fixed score on one worker, which every
     challenger on that worker is then compared with."""
@@ -1106,11 +1120,16 @@ def running_calibrations(conn, profile_id: str) -> list[dict]:
                 "progress": j.progress,
                 "progress_label": progress_label(j.progress),
                 "progress_at": j.progress_at,
+                "timeline": running_view("calibration", j.progress, j.progress_at, j.updated_at, at, profile),
             },
         }
         for j in conn.execute(
             select(jobs)
-            .where(jobs.c.profile_id == profile_id, jobs.c.stage == "calibration", jobs.c.status == "leased")
+            .where(
+                jobs.c.profile_id == profile.profile_id,
+                jobs.c.stage == "calibration",
+                jobs.c.status == "leased",
+            )
             .order_by(jobs.c.created_at)
         )
     ]

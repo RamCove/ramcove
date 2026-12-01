@@ -343,6 +343,8 @@ PROGRESS_FIELDS = {
     "minutes",
     "window_s",
     "confirm",  # a bool, which is an int to isinstance: stored as true/false
+    "confirm_index",  # which of the confirmation runs at this rate (1-based) ...
+    "confirm_of",  # ... of how many
 }
 
 
@@ -363,7 +365,17 @@ def progress(ctx: AppContext, worker_id: str, job_id: str, event: dict) -> dict:
             raise ServiceError("not_found", "job not found", 404)
         if job.status != "leased" or job.lease_worker != worker_id:
             raise ServiceError("not_lease_holder", "this worker does not hold the lease", 409)
-        conn.execute(update(jobs).where(jobs.c.id == job_id).values(progress=clean, progress_at=now()))
+        # when the current step began, kept here rather than trusted from the worker; unknown (absent) for a
+        # step that was already running before this was recorded
+        prev = job.progress or {}
+        at = now()
+        if prev.get("step") == step:
+            if prev.get("step_started_at"):
+                clean["step_started_at"] = prev["step_started_at"]
+        else:
+            clean["step_started_at"] = at.isoformat()
+        # progress never touches updated_at: while a job is leased, updated_at is the moment it was leased
+        conn.execute(update(jobs).where(jobs.c.id == job_id).values(progress=clean, progress_at=at))
     return {"job_id": job_id, "progress": clean}
 
 
