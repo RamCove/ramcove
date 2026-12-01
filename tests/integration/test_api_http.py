@@ -62,6 +62,8 @@ def test_public_pages_do_not_require_a_session(client):
     meta = client.get("/v1/meta").json()
     assert meta["simulated_chain"] and not meta["chain_writes_enabled"]
     assert set(meta["gpu_workers"]) == {"real", "simulated"}
+    # no calibration has run here, so the champion's capacity is not an H100 measurement
+    assert client.get("/v1/profile").json()["champion"]["capacity_simulated"] is True
     ov = client.get("/v1/overview").json()
     assert ov["champion"]["version"] == 0 and ov["champion"]["is_baseline"]
     # king of the hill: only the baseline, so all five king slots are empty and their shares burn

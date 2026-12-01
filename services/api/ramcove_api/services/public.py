@@ -289,6 +289,7 @@ def profile_detail(ctx: AppContext) -> dict:
                 "status": champ.status,
                 "capacity_milli_rps": champ.capacity_milli_rps,
                 "capacity_measured": champ.capacity_measured,
+                "capacity_simulated": _calibration_simulated(conn),
                 "promoted_at": champ.promoted_at,
                 "bound_gain_ppm": champ.bound_gain_ppm,
             },
