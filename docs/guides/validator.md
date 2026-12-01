@@ -3,7 +3,7 @@
 RamCove separates two jobs.
 
 - **Evaluation, operator-run.** The operator's evaluation workers run every submission on the profile's
-  hardware (one whole H100 SXM per worker), check correctness, quality and performance, and decide the king
+  hardware (one whole H100 per worker; Profile 1 names the H100 PCIe), check correctness, quality and performance, and decide the king
   queue. Every tempo the operator's controller signs the outcome as a **signed weight result**, which it
   serves only to validators.
 - **Setting weights, any validator.** Every validator, the operator's included, submits weights from that
@@ -72,7 +72,7 @@ each king below King #1, the rest to King #1) are in the result exactly as the o
 
 ## The operator's evaluation workers
 
-This part applies only to the operator. A worker is one physical host with one whole H100 SXM 80 GB: no MIG, no
+This part applies only to the operator. A worker is one physical host with one whole GPU of the profile's model (Profile 1: H100 PCIe 80 GB): no MIG, no
 time-slicing, no other workload during a measurement. The candidate runs in a hardware-virtualized VM with
 the GPU passed through, 16 dedicated cores, 64 GiB, no swap and no network. Builds happen in separate,
 disposable, network-less VMs. The measurement agent and the queue state live on a trusted controller that

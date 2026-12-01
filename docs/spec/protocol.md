@@ -11,7 +11,7 @@ on the profile's hardware replaces them in a new profile version.
 ## 1. Profile
 
 A profile fixes everything that affects a raw capacity number: model repository and revision, engine
-repository, tag and commit, image digests, driver and firmware, the single H100 SXM, the candidate VM
+repository, tag and commit, image digests, driver and firmware, the single GPU model (Profile 1: H100 PCIe 80 GB), the candidate VM
 (16 cores, 64 GiB, no swap, no network), context limit, decoding, workloads, gates, the replacement rule,
 deadlines and the deployment mode. Different hardware is a different profile; scores never
 share a leaderboard. *Where: `ramcove_protocol.rules`.*

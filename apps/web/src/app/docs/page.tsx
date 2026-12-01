@@ -345,7 +345,7 @@ curl https://<operator host>:8788/v1/weights/signer`}
           </div>
           <p className="mt-4 text-[12.5px] leading-relaxed text-faint">
             The operator&apos;s evaluation workers run <Mono>ramcove-worker</Mono>{" "}
-            on whole H100 SXM GPUs, each candidate in a hardware-virtualized VM
+            on whole H100 GPUs (Profile 1: H100 PCIe), each candidate in a hardware-virtualized VM
             with no network, and a worker that cannot prove its isolation is
             never given untrusted code (see the{" "}
             <Link href="/status" className="text-accent hover:underline">

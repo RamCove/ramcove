@@ -8,8 +8,8 @@ queue.
 ``VfioVmProvider``: the intended boundary - one hardware-virtualized VM per candidate with the whole GPU
 passed through by VFIO, no network interface, a vsock channel only to the trusted host-side measurement
 agent, read-only verified image, destroy + GPU reset between jobs. It implements the readiness probes
-and the launch specification, fails closed when any requirement is missing, and is brought up on H100 SXM
-hosts for the calibration.
+and the launch specification, fails closed when any requirement is missing, and is brought up on the
+profile's H100 hosts for the calibration.
 """
 
 from __future__ import annotations
@@ -166,7 +166,7 @@ class VfioVmProvider:
             self._check(
                 "gpu_device",
                 dev_ok,
-                f"H100 SXM at {self.gpu_bdf}" if dev_ok else "no configured H100 SXM device",
+                f"H100 at {self.gpu_bdf}" if dev_ok else "no configured H100 device",
             )
         )
         checks.append(

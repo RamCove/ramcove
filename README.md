@@ -22,7 +22,7 @@ chosen by configuration:
   deterministic dev chain, a simulated beacon and simulated GPU workers, so the whole competition can be
   run end to end on one machine. Every number that comes from the simulation is labelled as such.
 - **Network mode** (`RAMCOVE_ENV=testnet`, then mainnet): the worker's VFIO provider runs candidates in a
-  hardware VM on a whole H100 SXM, and admissions, weights and the audit anchor follow the chain.
+  hardware VM on a whole H100 (Profile 1: H100 PCIe), and admissions, weights and the audit anchor follow the chain.
 
 | Part | What it is |
 |---|---|

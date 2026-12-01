@@ -73,7 +73,7 @@ testpaths = ["tests"]
 markers = [
   "db: needs the local PostgreSQL test database",
   "chain_readonly: reads a public Bittensor RPC endpoint (network access)",
-  "gpu: needs an authorized H100 SXM isolation host (never runs in CI)",
+  "gpu: needs an authorized H100 isolation host (never runs in CI)",
   "testnet: needs explicit testnet credentials and authorization",
 ]
 addopts = "-m 'not chain_readonly and not gpu and not testnet'"
