@@ -16,9 +16,15 @@ export function usd(cents: number | null | undefined): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-/** parts-per-million gain -> "+12.4%" */
+/** The gain stored when a challenger fails its first speed run, at the champion's own score: the reading
+ *  stops there with no rate to compare, so the challenger is recorded as 0 req/s (-100%). It means "below
+ *  the champion", not "serves nothing". */
+export const BELOW_CHAMPION_PPM = -1_000_000;
+
+/** parts-per-million gain -> "+12.4%" (or "below champion", see BELOW_CHAMPION_PPM) */
 export function gain(ppm: number | null | undefined, digits = 1): string {
   if (ppm === null || ppm === undefined) return "—";
+  if (ppm <= BELOW_CHAMPION_PPM) return "below champion";
   const pct = ppm / 10_000;
   return `${pct >= 0 ? "+" : ""}${pct.toFixed(digits)}%`;
 }
@@ -49,6 +55,22 @@ export function ago(value: string | null | undefined): string {
   if (secs < 0) return `in ${humanDuration(-secs)}`;
   if (secs < 45) return "just now";
   return `${humanDuration(secs)} ago`;
+}
+
+/** How long something ran: "45 s", "12 min", "1 h 54 min". */
+export function runSpan(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s} s`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h} h ${String(m).padStart(2, "0")} min` : `${m} min`;
+}
+
+/** "19:58" in UTC, for a time shown next to its "UTC" label. */
+export function utcClock(value: string | null | undefined): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "—" : d.toISOString().slice(11, 16);
 }
 
 export function humanDuration(secs: number): string {

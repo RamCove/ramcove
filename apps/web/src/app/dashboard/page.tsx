@@ -13,7 +13,13 @@ import {
   Td,
 } from "@/components/ui";
 import { apiGetOrNull } from "@/lib/server-api";
-import { admissionKey, gain, rps } from "@/lib/format";
+import {
+  admissionKey,
+  BELOW_CHAMPION_PPM,
+  gain,
+  rps,
+  runSpan,
+} from "@/lib/format";
 import clsx from "clsx";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -114,6 +120,7 @@ type Dashboard = {
     } | null;
     first_gain_ppm: number | null;
     bound_gain_ppm: number | null;
+    run_time: RunTime;
     outcome: { code: string; summary: string } | null;
     created_at: string;
     updated_at: string;
@@ -192,6 +199,12 @@ const GROUPS: {
     bar: "bg-warn",
   },
 ];
+
+type RunTime = {
+  seconds: number;
+  running: boolean;
+  stages: { stage: string; seconds: number; running: boolean }[];
+} | null;
 
 const STAGE_NAMES: Record<string, string> = {
   screen: "screening",
@@ -543,11 +556,12 @@ export default async function DashboardPage({
               "Submission",
               "Miner",
               "Status",
+              "Run time",
               "Gain",
               "Outcome",
               "Updated",
             ]}
-            minWidth={900}
+            minWidth={1020}
           >
             {items.map((s) => (
               <tr key={s.submission_id}>
@@ -576,9 +590,18 @@ export default async function DashboardPage({
                     </span>
                   )}
                 </Td>
+                <Td className="text-[13px]">
+                  <RunTimeCell run={s.run_time} />
+                </Td>
                 <Td className="num whitespace-nowrap font-mono text-[13px]">
                   {s.bound_gain_ppm !== null ? (
-                    <span title="Gain over the champion's fixed score">
+                    <span
+                      title={
+                        s.bound_gain_ppm <= BELOW_CHAMPION_PPM
+                          ? "It failed its first speed run, at the champion's own score, so the reading stopped there: no gain was measured"
+                          : "Gain over the champion's fixed score"
+                      }
+                    >
                       {gain(s.bound_gain_ppm)}
                     </span>
                   ) : s.first_gain_ppm !== null ? (
@@ -730,6 +753,29 @@ export default async function DashboardPage({
           </ol>
         </Card>
       </section>
+    </div>
+  );
+}
+
+/** How long a submission has run on GPU workers: the total, then each stage on its own line. */
+function RunTimeCell({ run }: { run: RunTime }) {
+  if (!run) return <span className="text-faint">not started</span>;
+  return (
+    <div className="whitespace-nowrap">
+      <span
+        className={
+          "num font-mono " + (run.running ? "text-accent" : "text-text")
+        }
+      >
+        {runSpan(run.seconds)}
+      </span>
+      {run.running && <span className="ml-1.5 text-accent">so far</span>}
+      {run.stages.map((st, i) => (
+        <span key={i} className="mt-0.5 block text-[12px] text-muted">
+          {STAGE_NAMES[st.stage] ?? st.stage} {runSpan(st.seconds)}
+          {st.running ? " (running)" : ""}
+        </span>
+      ))}
     </div>
   );
 }

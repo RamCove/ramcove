@@ -20,7 +20,9 @@ import {
   centiHours,
   gain,
   rps,
+  runSpan,
   shortHash,
+  utcClock,
   when,
 } from "@/lib/format";
 import type { Metadata } from "next";
@@ -65,7 +67,17 @@ type View = {
     updated_at: string;
     lease_expires_at: string | null;
     gpu_centi_used: number | null;
+    run?: {
+      started_at: string | null;
+      ended_at: string | null;
+      seconds: number | null;
+    };
   }[];
+  run_time?: {
+    seconds: number;
+    running: boolean;
+    stages: { stage: string; seconds: number; running: boolean }[];
+  } | null;
   comparisons: {
     id: string;
     champion_version: number;
@@ -269,6 +281,13 @@ export default async function SubmissionPage({
                           <Pill tone="warn">attempt {t.attempts}</Pill>
                         )}
                       </div>
+                      {t.run && t.run.seconds !== null && (
+                        <div className="mt-0.5 text-[12.5px] text-text">
+                          {t.run.ended_at
+                            ? `Ran ${runSpan(t.run.seconds)}, ${utcClock(t.run.started_at)}–${utcClock(t.run.ended_at)} UTC`
+                            : `Running for ${runSpan(t.run.seconds)}, since ${utcClock(t.run.started_at)} UTC`}
+                        </div>
+                      )}
                       <div className="mt-0.5 text-[12px] text-muted">
                         {t.worker ? `worker ${t.worker} · ` : ""}
                         {<TimeAgo at={t.updated_at} />}
@@ -310,9 +329,17 @@ export default async function SubmissionPage({
                   return (
                     <tr key={c.id}>
                       <Td>{i + 1}</Td>
-                      <Td className="num">{rps(c.challenger_milli_rps)}</Td>
+                      <Td className="num">
+                        {c.challenger_milli_rps === 0
+                          ? "below the champion"
+                          : rps(c.challenger_milli_rps)}
+                      </Td>
                       <Td className="num">{rps(c.champion_milli_rps)}</Td>
-                      <Td className="num">{gain(ratio)}</Td>
+                      <Td className="num">
+                        {c.challenger_milli_rps === 0
+                          ? "below champion"
+                          : gain(ratio)}
+                      </Td>
                       <Td>{c.worker}</Td>
                       <Td className="num">
                         {c.beacon_round}{" "}
@@ -324,6 +351,15 @@ export default async function SubmissionPage({
                   );
                 })}
               </Table>
+              {measured.some((c) => c.challenger_milli_rps === 0) && (
+                <p className="mt-3 text-[12px] leading-relaxed text-muted">
+                  &ldquo;Below the champion&rdquo;: a reading starts at the
+                  champion&apos;s own score. When the first 8-minute run there
+                  fails the speed rule, the reading stops, so no rate and no
+                  gain are measured. It does not mean the challenger served
+                  nothing.
+                </p>
+              )}
               <p className="mt-3 text-[12px] leading-relaxed text-muted">
                 Each reading generates fresh tests from a beacon round fixed in
                 advance and finds the highest request rate the challenger
@@ -444,6 +480,12 @@ export default async function SubmissionPage({
               <KeyValue
                 rows={[
                   ["Admission", admissionKey(v.admission_key)],
+                  [
+                    "Run time",
+                    v.run_time
+                      ? `${runSpan(v.run_time.seconds)}${v.run_time.running ? " so far" : ""} on GPU workers`
+                      : "not started",
+                  ],
                   [
                     "Admitted",
                     v.admitted_at ? when(v.admitted_at) : "not admitted",
