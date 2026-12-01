@@ -32,7 +32,7 @@ from ..store.schema import (
 )
 from . import banks
 from .context import AppContext, ServiceError
-from .queue import current_champion, king_queue
+from .queue import current_champion, king_queue, lease_started_at
 from .running import running_view
 
 
@@ -119,6 +119,30 @@ def decode_cursor(cursor: str | None) -> list[Any] | None:
 
 def mask_hotkey(hk: str | None) -> str | None:
     return None if not hk else f"{hk[:6]}…{hk[-4:]}"
+
+
+def job_run(job, profile, at) -> dict:
+    """How long a job has run on its worker: from its lease to its result, or to now while it runs."""
+    start = lease_started_at(job, profile) if job.status in ("leased", "done", "failed") else None
+    end = job.updated_at if job.status in ("done", "failed") else None
+    return {
+        "started_at": start,
+        "ended_at": end,
+        "seconds": None if start is None else max(0, int(((end or at) - start).total_seconds())),
+    }
+
+
+def run_summary(runs: list[tuple[str, dict]]) -> dict | None:
+    """A submission's time on GPU workers, stage by stage, for the jobs that have started."""
+    stages = [{"stage": st, "seconds": r["seconds"], "running": r["ended_at"] is None} for st, r in runs]
+    stages = [x for x in stages if x["seconds"] is not None]
+    if not stages:
+        return None
+    return {
+        "seconds": sum(x["seconds"] for x in stages),
+        "running": any(x["running"] for x in stages),
+        "stages": stages,
+    }
 
 
 def run_mode_notice(simulated_chain: bool, gpu: dict) -> str:
@@ -406,6 +430,15 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
         reps = conn.execute(select(reports).where(reports.c.submission_id == sub_id)).all()
         profile = ctx.profile_by_hash(conn, r.rule_hash)
         champ = current_champion(conn, r.profile_id)
+        at = now()
+        runs = {
+            j.id: job_run(
+                j,
+                profile if j.rule_hash in (None, r.rule_hash) else ctx.profile_by_hash(conn, j.rule_hash),
+                at,
+            )
+            for j in js
+        }
         blocking = []
         if r.state == S.READY_FOR_PROMOTION:
             blocking = [
@@ -468,9 +501,11 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
                     "updated_at": j.updated_at,
                     "lease_expires_at": j.lease_expires_at,
                     "gpu_centi_used": j.gpu_centi_used,
+                    "run": runs[j.id],
                 }
                 for j in js
             ],
+            "run_time": run_summary([(j.stage, runs[j.id]) for j in js]),
             "comparisons": [
                 {
                     "id": c.id,
@@ -993,15 +1028,20 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
         )
         ids = [r.id for r in rows]
         live_jobs = {}
+        runs: dict[str, list] = {}
+        at = now()
+        rule_profiles = {profile.rule_hash(): profile}
         if ids:
             for j in conn.execute(
-                select(jobs)
-                .where(jobs.c.submission_id.in_(ids), jobs.c.status.in_(["queued", "leased"]))
-                .order_by(jobs.c.created_at)
+                select(jobs).where(jobs.c.submission_id.in_(ids)).order_by(jobs.c.created_at)
             ):
-                live_jobs.setdefault(j.submission_id, j)
+                if j.status in ("queued", "leased"):
+                    live_jobs.setdefault(j.submission_id, j)
+                if j.rule_hash and j.rule_hash not in rule_profiles:
+                    rule_profiles[j.rule_hash] = ctx.profile_by_hash(conn, j.rule_hash)
+                job_profile = rule_profiles.get(j.rule_hash or "", profile)
+                runs.setdefault(j.submission_id, []).append((j.stage, job_run(j, job_profile, at)))
         items = []
-        at = now()
         for r in rows:
             art = arts.get(r.artifact_sha256)
             job = live_jobs.get(r.id)
@@ -1034,6 +1074,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                     },
                     "first_gain_ppm": r.first_gain_ppm,
                     "bound_gain_ppm": r.bound_gain_ppm,
+                    "run_time": run_summary(runs.get(r.id, [])),
                     "outcome": None
                     if not r.outcome_code
                     else {"code": r.outcome_code, "summary": r.outcome_summary},

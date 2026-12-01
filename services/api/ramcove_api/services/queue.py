@@ -9,7 +9,7 @@ challenger's evaluation is set against that score: one reading, a second only wh
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from ramcove_chain.beacon import QUICKNET_PERIOD_S, DevBeacon, resolve_round, schedule_round
@@ -183,6 +183,16 @@ def release_abandoned(conn: Connection, ctx: AppContext, worker_id: str) -> int:
     return len(held)
 
 
+def lease_started_at(job, profile) -> datetime | None:
+    """When the job's lease began. ``_lease`` sets ``lease_expires_at`` to the lease time plus the stage's lease
+    length and nothing extends it, so the start follows exactly from the job's own profile version. A job that
+    was released (or never leased) has no lease and so no start."""
+    field = STAGE_LEASE.get(job.stage)
+    if job.lease_expires_at is None or field is None:
+        return None
+    return job.lease_expires_at - timedelta(seconds=getattr(profile.deadlines, field))
+
+
 def _lease(conn: Connection, ctx: AppContext, job, worker_id: str, profile, champ) -> dict:
     lease_s = getattr(profile.deadlines, STAGE_LEASE[job.stage])
     champion_version = champ.version
@@ -192,6 +202,7 @@ def _lease(conn: Connection, ctx: AppContext, job, worker_id: str, profile, cham
         .values(
             status="leased",
             lease_worker=worker_id,
+            # never extended: lease_started_at recovers the lease time from it
             lease_expires_at=now() + timedelta(seconds=lease_s),
             attempts=jobs.c.attempts + 1,
             champion_version=champion_version,

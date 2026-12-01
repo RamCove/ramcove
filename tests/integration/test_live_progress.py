@@ -209,3 +209,30 @@ def test_a_job_its_worker_abandoned_is_released_when_the_worker_asks_for_work(ct
     assert third["stage"] == "calibration" and third["job_id"] != first["job_id"]
     with tx(ctx.engine) as conn:
         assert conn.execute(select(jobs.c.status).where(jobs.c.id == first["job_id"])).scalar() == "failed"
+
+
+def test_a_submission_shows_how_long_each_stage_ran(ctx):
+    bring_workers_online(ctx)
+    sub = submit_fixture(ctx, "miner-ada", "fragmentation-aware-allocator")
+    admit_submission(ctx, sub["submission_id"], "miner-ada")
+    payload = _lease_until(ctx, "screen")
+    with tx(ctx.engine) as conn:
+        job = conn.execute(select(jobs).where(jobs.c.id == payload["job_id"])).first()
+    # while it is leased, updated_at is the lease time: the start recovered from the lease expiry matches it
+    started = queue.lease_started_at(job, profile(ctx))
+    assert abs((started - job.updated_at).total_seconds()) < 1
+
+    def row():
+        return next(i for i in public.dashboard(ctx)["items"] if i["submission_id"] == sub["submission_id"])
+
+    running = row()["run_time"]
+    assert running["running"] and [s["stage"] for s in running["stages"]] == ["screen"]
+
+    result = execute(payload, provider(), profile(ctx), lambda sha: artifact_bytes(ctx, sha))
+    queue.complete(ctx, "w-op-1", payload["job_id"], json.loads(json.dumps(result, default=list)))
+    done = row()["run_time"]["stages"][0]
+    assert done["stage"] == "screen" and not done["running"] and done["seconds"] >= 0
+    view = public.submission_view(ctx, sub["submission_id"], None, set())
+    screen = next(t for t in view["timeline"] if t["stage"] == "screen")
+    assert screen["run"]["started_at"] == started and screen["run"]["ended_at"] is not None
+    assert view["run_time"]["stages"][0]["seconds"] == screen["run"]["seconds"]
