@@ -291,7 +291,10 @@ uv run ramcove-miner preflight --artifact artifact.tar.gz --key-uri //Dev
 uv run ramcove-miner submit --artifact artifact.tar.gz --key-uri //Dev
 
 # follow a submission
-uv run ramcove-miner status --submission sub_...`}
+uv run ramcove-miner status --submission sub_...
+
+# withdraw one, free, to send a changed artifact instead
+uv run ramcove-miner withdraw --submission sub_... --key-uri //Dev`}
             </pre>
           </div>
           <p className="mt-4 text-[12.5px] leading-relaxed text-faint">

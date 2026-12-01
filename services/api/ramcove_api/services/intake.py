@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ramcove_protocol.canonical import record_hash, signing_payload
+from ramcove_protocol.canonical import record_hash, sha256_hex, signing_payload
 from ramcove_protocol.preflight import run_preflight
 from ramcove_protocol.reservation import can_admit
 from ramcove_protocol.state import S, next_state
@@ -48,12 +48,24 @@ def lock_submission(conn: Connection, sub_id: str):
 def preflight(ctx: AppContext, hotkey: str, data: bytes, signature_hex: str) -> dict[str, Any]:
     with tx(ctx.engine) as conn:
         profile = ctx.profile(conn)
+        sha = sha256_hex(data)
+        # The documented flow is `preflight`, then `submit` with the same file, and the first call already
+        # recorded the submission. The same hotkey sending the same bytes again before joining the queue gets
+        # that submission back instead of an exact-duplicate refusal; once it has joined, a resend is a
+        # duplicate as before.
+        pending = conn.execute(
+            select(submissions.c.id).where(
+                submissions.c.hotkey == hotkey,
+                submissions.c.artifact_sha256 == sha,
+                submissions.c.state == S.PREFLIGHT_PASSED.value,
+                submissions.c.rule_hash == profile.rule_hash(),
+            )
+        ).scalar()
         known = set()
         for r in conn.execute(select(artifacts.c.sha256, artifacts.c.normalized_patch_sha256)):
+            if pending and r.sha256 == sha:
+                continue
             known.update({r.sha256, r.normalized_patch_sha256})
-        from ramcove_protocol.canonical import sha256_hex
-
-        sha = sha256_hex(data)
         try:
             sig = bytes.fromhex(signature_hex.removeprefix("0x"))
         except ValueError:
@@ -106,6 +118,9 @@ def preflight(ctx: AppContext, hotkey: str, data: bytes, signature_hex: str) -> 
         assert result.manifest is not None
         fixtures = load_trusted_fixtures()
         fixture = fixtures.get(result.normalized_patch_sha256 or "")
+        if pending:
+            public.update({"submission_id": pending, "trusted_fixture": fixture["name"] if fixture else None})
+            return public
         key = ctx.artifacts.put(result.artifact_sha256, data)
         conn.execute(
             artifacts.insert().values(
@@ -138,7 +153,8 @@ def preflight(ctx: AppContext, hotkey: str, data: bytes, signature_hex: str) -> 
         except IntegrityError as e:
             raise ServiceError(
                 "active_limit",
-                "this hotkey or lineage already has an active submission; finish or withdraw it first",
+                "this hotkey or lineage already has an active submission; let it finish, or withdraw it "
+                "first (ramcove-miner withdraw)",
                 409,
             ) from e
         audit.append(

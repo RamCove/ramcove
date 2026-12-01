@@ -4,6 +4,7 @@
     ramcove-miner preflight --artifact artifact.tar.gz --key-uri //Dev
     ramcove-miner submit   --artifact artifact.tar.gz --key-uri //Dev      # free checks, then join the queue
     ramcove-miner status   --submission sub_...
+    ramcove-miner withdraw --submission sub_... --key-uri //Dev --reason "..."
     ramcove-miner champion-code --out champion/             # the champion's patches, to build on
 
 The key URI form is for local development keys. A production signer is not included in this build, so
@@ -143,6 +144,17 @@ def patch_from_artifact(data: bytes, max_bytes: int = 20 * 1024 * 1024) -> str:
         return tf.extractfile(member).read().decode()
 
 
+def cmd_withdraw(args: argparse.Namespace) -> int:
+    """Withdraw a submission, for example one that passed the free checks but will not be sent as it is, so
+    the hotkey can submit a changed artifact (one active submission per hotkey and per lineage)."""
+    with _api(args.api) as client:
+        meta = _check(client.get("/v1/meta"))
+        _session(client, _keypair(args.key_uri, meta), meta["network"])
+        _check(client.post(f"/v1/miner/submissions/{args.submission}/withdraw", json={"reason": args.reason}))
+    print(f"{args.submission}  withdrawn")
+    return 0
+
+
 def cmd_champion_code(args: argparse.Namespace) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -209,6 +221,12 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--submission", required=True)
     sp.add_argument("--key-uri")
     sp.set_defaults(fn=cmd_status)
+
+    sp = sub.add_parser("withdraw", help="withdraw a submission (free; frees the hotkey and lineage)")
+    sp.add_argument("--submission", required=True)
+    sp.add_argument("--key-uri", required=True)
+    sp.add_argument("--reason", default="withdrawn by the miner")
+    sp.set_defaults(fn=cmd_withdraw)
 
     sp = sub.add_parser("champion-code", help="download the champion's patches to build on")
     sp.add_argument("--out", default="champion")
