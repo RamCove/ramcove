@@ -81,15 +81,18 @@ def progress_reporter(client: WorkerClient, job_id: str, pace_s: float):
     ``pace_s`` is for the public demonstration only. A simulated evaluation finishes in seconds, which would
     leave the dashboard with nothing to show, so the demonstration slows each step to about real time.
     """
-    last = {"at": 0.0, "step": None}
+    last: dict[str, Any] = {"at": 0.0, "key": None}
 
     def report(event: dict) -> None:
         if pace_s:
             time.sleep(pace_s)
         now_s = time.monotonic()
-        if event.get("step") == last["step"] and now_s - last["at"] < 1.0:
+        # only a repeat of the same counter is thinned out; a new run, reading or confirmation always goes
+        # through, or a step's start would hide its first run until the next one began
+        key = tuple(event.get(k) for k in ("step", "run", "reading", "confirm_index"))
+        if key == last["key"] and now_s - last["at"] < 1.0:
             return
-        last["at"], last["step"] = now_s, event.get("step")
+        last["at"], last["key"] = now_s, key
         try:
             client.post(f"/v1/worker/jobs/{job_id}/progress", {"event": event})
         except httpx.HTTPError:

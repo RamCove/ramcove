@@ -39,10 +39,11 @@ class CapacityResult:
 
 
 RunFn = Callable[[float, str], bool]  # (rate, run_label) -> passed
+CONFIRM_RUNS = 3  # fresh runs that must all pass at one rate; labelled confirm{level}-{i}, i from 0
 
 
 def confirmed_capacity(
-    base: float, rule: ReplacementRule, run: RunFn, confirm_runs: int = 3
+    base: float, rule: ReplacementRule, run: RunFn, confirm_runs: int = CONFIRM_RUNS
 ) -> CapacityResult:
     lo_k, hi_k = rule.grid_min_steps, rule.grid_max_steps
     trace: list[tuple[int, bool]] = []

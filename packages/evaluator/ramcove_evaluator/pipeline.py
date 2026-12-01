@@ -32,7 +32,7 @@ from ramcove_protocol.scoring import (
 )
 
 from .bank import Bank, pack_outcomes, unpack_outcomes
-from .capacity import confirmed_capacity, reading_capacity
+from .capacity import CONFIRM_RUNS, confirmed_capacity, reading_capacity
 from .loadgen import (
     CONFIRM_WINDOW_S,
     CTL_WINDOW_S,
@@ -273,6 +273,12 @@ def _capacity(
         # the champion's score is confirmed on full 20-minute windows; the search itself uses reading windows
         window = CONFIRM_WINDOW_S if label.startswith("confirm") else None
         if step:
+            # which of the confirmation runs at this rate, for people watching ("confirmation 2 of 3")
+            which = (
+                {"confirm_index": int(label.rsplit("-", 1)[1]) + 1, "confirm_of": CONFIRM_RUNS}
+                if window
+                else {}
+            )
             send(
                 on_progress,
                 step,
@@ -280,6 +286,7 @@ def _capacity(
                 rate_milli_rps=int(rate * 1000),
                 confirm=window is not None,
                 window_s=int(window or READING_WINDOW_S),
+                **which,
             )
         logs, g = _run(
             params,

@@ -63,3 +63,17 @@ def test_the_heartbeat_repeats_the_readiness_until_stopped():
     beat.join(timeout=2)
     assert not beat.is_alive() and len(c.posts) >= 3
     assert all(p == ("/v1/worker/heartbeat", {"readiness": readiness}) for p in c.posts)
+
+
+def test_a_steps_first_run_is_not_thinned_out_with_its_start():
+    """A calibration reports its step and, moments later, run 1. Both must reach the dashboard; only a repeat
+    of the same counter within a second is dropped."""
+    c = Client()
+    report = main.progress_reporter(c, "j", pace_s=0)
+    report({"step": "champion_score", "rate_milli_rps": 500})
+    report({"step": "champion_score", "run": 1, "rate_milli_rps": 500})
+    report({"step": "champion_score", "run": 1, "rate_milli_rps": 500})  # the same run again: dropped
+    report({"step": "champion_score", "run": 6, "confirm": True, "confirm_index": 1})
+    report({"step": "champion_score", "run": 7, "confirm": True, "confirm_index": 2})
+    sent = [body["event"] for _, body in c.posts]
+    assert [e.get("run") for e in sent] == [None, 1, 6, 7]

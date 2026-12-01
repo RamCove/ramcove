@@ -186,6 +186,10 @@ def test_a_calibration_reports_every_run_and_shows_as_running(ctx):
     runs = [e for e in seen if e["step"] == "champion_score" and "run" in e]
     assert [e["run"] for e in runs[:3]] == [1, 2, 3]
     assert any(e["confirm"] and e["window_s"] == 1200 for e in runs)  # the score is confirmed on 20 minutes
+    # each confirmation says which of the three it is
+    confirms = [e for e in runs if e["confirm"]]
+    assert confirms and all(e["confirm_of"] == 3 and 1 <= e["confirm_index"] <= 3 for e in confirms)
+    assert confirms[0]["confirm_index"] == 1
     assert any(e["step"] == "champion_tight_score" and "run" in e for e in seen)
     queue.complete(ctx, "w-op-1", payload["job_id"], json.loads(json.dumps(result, default=list)))
     assert not [r for r in public.dashboard(ctx)["running"] if r.get("kind") == "calibration"]
