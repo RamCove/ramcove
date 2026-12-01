@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import signal
+import threading
 import time
 from typing import Any
 
@@ -97,6 +98,44 @@ def progress_reporter(client: WorkerClient, job_id: str, pace_s: float):
     return report
 
 
+class Heartbeat(threading.Thread):
+    """Keeps the worker's heartbeat fresh while a job runs. A calibration or an evaluation takes hours, and a
+    worker silent for that long reads as offline and not ready, although it is busy measuring. It repeats the
+    readiness the worker reported before it took the job; it never probes the GPU in the middle of a run."""
+
+    def __init__(self, client: WorkerClient, readiness: dict[str, Any], every_s: float = 30.0) -> None:
+        super().__init__(daemon=True, name="heartbeat")
+        self.client, self.readiness, self.every_s = client, readiness, every_s
+        self._done = threading.Event()
+
+    def run(self) -> None:
+        while not self._done.wait(self.every_s):
+            try:
+                self.client.post("/v1/worker/heartbeat", {"readiness": self.readiness})
+            except httpx.HTTPError:
+                log.debug("heartbeat not delivered", exc_info=True)
+
+    def stop(self) -> None:
+        self._done.set()
+
+
+def deliver(client: WorkerClient, path: str, body: dict[str, Any], attempts: int = 20, wait_s: float = 15.0):
+    """Post a job's result, retrying while the API cannot be reached or answers with a server error (it may
+    be restarting): the result can be hours of GPU work. A refusal (4xx) is final and is raised at once."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return client.post(path, body)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code < 500 or attempt == attempts:
+                raise
+        except httpx.TransportError:
+            if attempt == attempts:
+                raise
+        log.warning("result not delivered (attempt %d of %d); retrying in %.0fs", attempt, attempts, wait_s)
+        time.sleep(wait_s)
+    return None
+
+
 def build_provider() -> IsolationProvider:
     kind = os.environ.get("RAMCOVE_WORKER_PROVIDER", "simulated")
     if kind == "vfio-vm":
@@ -131,7 +170,8 @@ def run() -> None:
         raise SystemExit(
             "RAMCOVE_WORKER_KEY_URI is required (a development URI in demo mode; a real signer otherwise)"
         )
-    client = WorkerClient(base, worker_id, Keypair.create_from_uri(uri), network)
+    keypair = Keypair.create_from_uri(uri)
+    client = WorkerClient(base, worker_id, keypair, network)
     provider = build_provider()
     log.info("worker %s starting with provider %s", worker_id, provider.name)
     idle = float(os.environ.get("RAMCOVE_WORKER_IDLE_S", "3"))
@@ -155,16 +195,23 @@ def run() -> None:
             log.info(
                 "leased %s stage=%s submission=%s", job["job_id"], job["stage"], job.get("submission_id")
             )
-            result = execute(
-                job,
-                provider,
-                profile,
-                lambda sha: client.get_bytes(f"/v1/worker/artifacts/{sha}"),
-                progress_reporter(client, job["job_id"], pace_s),
-            )
-            if hasattr(provider, "after_job"):
-                provider.after_job()
-            client.post(
+            # its own HTTP connection, so the heartbeat never waits behind the job's requests
+            beat = Heartbeat(WorkerClient(base, worker_id, keypair, network), readiness)
+            beat.start()
+            try:
+                result = execute(
+                    job,
+                    provider,
+                    profile,
+                    lambda sha: client.get_bytes(f"/v1/worker/artifacts/{sha}"),
+                    progress_reporter(client, job["job_id"], pace_s),
+                )
+                if hasattr(provider, "after_job"):
+                    provider.after_job()
+            finally:
+                beat.stop()
+            deliver(
+                client,
                 f"/v1/worker/jobs/{job['job_id']}/complete",
                 {"result": json.loads(json.dumps(result, default=list))},
             )
