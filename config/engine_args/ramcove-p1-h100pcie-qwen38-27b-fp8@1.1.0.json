@@ -1,7 +1,7 @@
 {
   "schema": "ramcove.engine_args/1",
   "profile": "ramcove-p1-h100pcie-qwen38-27b-fp8@1.1.0",
-  "status": "provisional: first set on an H100 SXM on 2026-11-30 (the same 81,559 MiB of device memory), where gpu-memory-utilization 0.98 peaked at 80,332 MiB, above the profile ceiling of 80,023 MiB; 0.96 keeps it under. A full tuning sweep on the profile's H100 PCIe replaces these values in a later version",
+  "status": "provisional: measured on the profile's H100 PCIe on 2026-12-01 under the screening load: 0.96 peaked at 80,343 MiB, above the profile ceiling of 80,023 MiB; 0.94 peaked at 76,907 MiB (553,043 cache tokens). On an H100 SXM on 2026-11-30, 0.98 had peaked at 80,332 MiB. A full tuning sweep on the H100 PCIe replaces these values in a later version",
   "gpu": {
     "name": "NVIDIA H100 PCIe",
     "memory_mib": 81559
@@ -18,7 +18,7 @@
   },
   "args": {
     "max-model-len": 32768,
-    "gpu-memory-utilization": 0.96,
+    "gpu-memory-utilization": 0.94,
     "kv-cache-dtype": "auto",
     "enable-prefix-caching": true,
     "enable-chunked-prefill": true,
@@ -29,6 +29,6 @@
   "notes": [
     "gpu-memory-utilization keeps the whole process under the profile ceiling: device memory minus 1.5 GiB.",
     "Decoding is greedy (temperature 0) and non-thinking mode, as the profile fixes.",
-    "The tuned champion v0 is the best qualifying setting found by the sweep over memory utilization, cache data type, prefix caching, chunked prefill, block size, batch limits and capped offloading."
+    "The tuned champion v0 will be the best qualifying setting found by a sweep over memory utilization, cache data type, prefix caching, chunked prefill, block size, batch limits and capped offloading. That sweep has not run yet: until it does, these provisional values are the champion."
   ]
 }
