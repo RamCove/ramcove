@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Start (or restart) the RamCove evaluation worker w-h100-1 on the H100 host.
+#
+# Everything the worker uses lives under /workspace/ramcove on that host: code and Python (app/), model
+# weights (models/), the worker's secret key (secrets/worker.env, root-only), logs and temp files. Nothing is
+# installed into the system: the worker runs as a transient systemd unit, which does not survive a reboot,
+# so run this script again after the host restarts. Engine containers are started by the worker through Docker.
+#
+#   bash /workspace/ramcove/app/infra/worker/start-worker-h100.sh          # start or restart
+#   systemctl status ramcove-worker-h100                                   # state
+#   tail -f /workspace/ramcove/logs/worker.log                             # log
+#   systemctl stop ramcove-worker-h100                                     # stop
+set -euo pipefail
+R=${RAMCOVE_ROOT:-/workspace/ramcove}
+UNIT=ramcove-worker-h100
+ARGS=$R/app/config/engine_args/ramcove-p1-h100pcie-qwen38-27b-fp8@1.1.0.json
+
+for f in "$R/secrets/worker.env" "$R/app/.venv/bin/python" "$ARGS" "$R/models/Qwen3.8-27B-FP8/config.json"; do
+  [ -e "$f" ] || { echo "missing $f"; exit 1; }
+done
+mkdir -p "$R/logs/engine" "$R/tmp"
+
+systemctl stop "$UNIT" 2>/dev/null || true
+systemctl reset-failed "$UNIT" 2>/dev/null || true
+systemd-run --unit "$UNIT" \
+  --description "RamCove evaluation worker w-h100-1 (H100 PCIe; container isolation, interim)" \
+  --working-directory "$R/app" \
+  -p After=docker.service -p Requires=docker.service \
+  -p Restart=always -p RestartSec=10 \
+  -p EnvironmentFile="$R/secrets/worker.env" \
+  -p StandardOutput=append:"$R/logs/worker.log" -p StandardError=append:"$R/logs/worker.log" \
+  --setenv RAMCOVE_WORKER_ID=w-h100-1 \
+  --setenv RAMCOVE_API_ORIGIN=http://127.0.0.1:8787 \
+  --setenv RAMCOVE_WORKER_NETWORK=ramcove-devchain \
+  --setenv RAMCOVE_WORKER_PROVIDER=container-gpu \
+  --setenv RAMCOVE_ENGINE_IMAGE=vllm/vllm-openai:v0.34.0 \
+  --setenv RAMCOVE_ENGINE_ARGS_FILE="$ARGS" \
+  --setenv RAMCOVE_MODEL_DIR="$R/models/Qwen3.8-27B-FP8" \
+  --setenv RAMCOVE_ENGINE_LOG_DIR="$R/logs/engine" \
+  --setenv TMPDIR="$R/tmp" --setenv HF_HOME="$R/cache/hf" --setenv HF_HUB_OFFLINE=1 \
+  "$R/app/.venv/bin/python" -m ramcove_worker.main
+sleep 3
+systemctl is-active "$UNIT"
