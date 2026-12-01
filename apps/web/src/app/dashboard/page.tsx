@@ -1,4 +1,5 @@
 import { AutoRefresh, TimeAgo } from "@/components/client";
+import { RunningJobs, type Progress, type RunningItem } from "@/components/running";
 import {
   Card,
   Empty,
@@ -21,17 +22,6 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Dashboard" };
 
 type Group = "in_progress" | "waiting" | "promoted" | "rejected" | "closed";
-
-type Progress = {
-  step: string;
-  done?: number;
-  total?: number;
-  reading?: number;
-  run?: number;
-  rate_milli_rps?: number;
-  over_champion_ppm?: number;
-  minutes?: number;
-};
 
 type WorkflowStep = {
   key: string;
@@ -68,21 +58,10 @@ function stepOf(item: {
   return null;
 }
 
-// a running submission, or a calibration (the champion measured on one worker), which has no submission
-type RunningItem = {
-  submission_id: string | null;
-  kind?: "calibration";
-  worker?: string | null;
-  hotkey: string | null;
-  lineage: string;
-  method: string | null;
-  trusted_fixture: string | null;
-  state: string;
-  current_stage: Dashboard["items"][number]["current_stage"];
-};
-
 type Dashboard = {
-  profile: { id: string; version: string; title: string };
+  // older snapshots predate the GPU name
+  profile: { id: string; version: string; title: string; gpu?: string };
+  generated_at: string;
   champion: {
     version: number;
     author: string | null;
@@ -377,6 +356,38 @@ export default async function DashboardPage({
         </div>
       </section>
 
+      <section id="running" className="scroll-mt-24">
+        <Card
+          eyebrow="Running now"
+          title={
+            running.length === 0
+              ? "Nothing is running right now"
+              : running.length === 1
+                ? "1 job on a GPU"
+                : `${running.length} jobs on GPUs`
+          }
+          subtitle={
+            running.length === 0
+              ? undefined
+              : "Live from the workers. Times are in your time zone; the finish time is an estimate from how long each step usually takes on this GPU."
+          }
+        >
+          {running.length === 0 ? (
+            <p className="pb-2 pt-1 text-[14px] text-muted">
+              The next submission in the queue starts as soon as a worker is free.
+            </p>
+          ) : (
+            <div className="pb-1 pt-2">
+              <RunningJobs
+                jobs={running}
+                generatedAt={data.generated_at}
+                gpu={data.profile.gpu}
+              />
+            </div>
+          )}
+        </Card>
+      </section>
+
       {kings.length > 0 ? (
         <Card
           eyebrow="King of the hill"
@@ -422,75 +433,6 @@ export default async function DashboardPage({
           </Table>
         </Card>
       ) : null}
-
-      <section className="space-y-5">
-        <Card
-          eyebrow="Running now"
-          title={
-            running.length === 0
-              ? "Nothing is on a GPU right now"
-              : `${running.length} on a GPU right now`
-          }
-          subtitle="What each worker is doing at this moment, as the worker last reported it."
-        >
-          {running.length === 0 ? (
-            <p className="py-3 text-[14px] text-muted">
-              The next submission in the queue starts as soon as a worker is free.
-            </p>
-          ) : (
-            <ul className="divide-y divide-line">
-              {running.map((r) => {
-                const p = r.current_stage?.progress ?? null;
-                const pct =
-                  p && p.total && p.done !== undefined
-                    ? Math.round((p.done / p.total) * 100)
-                    : null;
-                return (
-                  <li
-                    key={r.submission_id ?? `calibration-${r.worker}`}
-                    className="py-3.5"
-                  >
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      {r.submission_id ? (
-                        <Link
-                          href={`/submissions/${r.submission_id}`}
-                          className="font-medium text-text hover:underline"
-                        >
-                          {r.method ?? r.trusted_fixture ?? r.lineage}
-                        </Link>
-                      ) : (
-                        <span className="font-medium text-text">
-                          {r.method ?? "Champion calibration"}
-                        </span>
-                      )}
-                      <span className="num font-mono text-[11.5px] text-faint">
-                        {r.hotkey ?? r.worker ?? "—"} ·{" "}
-                        {r.current_stage?.progress_at ? (
-                          <TimeAgo at={r.current_stage.progress_at} />
-                        ) : (
-                          "waiting for its first report"
-                        )}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[13.5px] text-text">
-                      {r.current_stage?.progress_label ??
-                        `${STAGE_NAMES[r.current_stage?.stage ?? ""] ?? r.current_stage?.stage} · starting`}
-                    </p>
-                    {pct !== null && (
-                      <span className="mt-2 block h-1 rounded-full bg-surface-3">
-                        <span
-                          className="block h-full rounded-full bg-accent"
-                          style={{ width: `${Math.max(2, pct)}%` }}
-                        />
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
-      </section>
 
       <section id="queue" className="scroll-mt-24 space-y-5">
         <div className="grid items-start gap-5 lg:grid-cols-[1.6fr_1fr]">
