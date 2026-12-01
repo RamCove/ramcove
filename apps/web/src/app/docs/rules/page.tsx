@@ -92,6 +92,7 @@ type ProfileDetail = {
     status: string;
     capacity_milli_rps: number | null;
     capacity_measured: boolean;
+    capacity_simulated?: boolean;
     promoted_at: string | null;
     bound_gain_ppm: number | null;
   };
@@ -132,13 +133,15 @@ export default async function CompetitionPage() {
     return <Empty title="Profile unavailable">Start the API and reload.</Empty>;
   const p = data.profile;
   const r = p.replacement;
+  const onH100 =
+    data.champion.capacity_measured && data.champion.capacity_simulated === false;
   return (
     <div className="min-w-0 space-y-8">
       <DocsTabs active="rules" />
       <PageHeader
         eyebrow={`Rules · ${p.title}`}
         title="Competition rules"
-        lede="A profile fixes everything that affects a raw capacity number. Scores from different profiles never share a leaderboard, and every value below is a provisional planning value, not a measurement."
+        lede={`A profile fixes everything that affects a raw capacity number. Scores from different profiles never share a leaderboard, and every value below is a provisional planning value, ${onH100 ? "except the champion's capacity, which is measured on H100." : "not a measurement."}`}
       >
         <div className="flex flex-wrap items-center gap-2">
           <Pill tone="accent">
@@ -178,9 +181,11 @@ export default async function CompetitionPage() {
               value={rps(data.champion.capacity_milli_rps)}
               tone="accent"
               hint={
-                data.champion.capacity_measured
-                  ? "simulated, not an H100"
-                  : "estimate, not yet measured"
+                onH100
+                  ? "measured on H100"
+                  : data.champion.capacity_measured
+                    ? "simulated, not an H100"
+                    : "estimate, not yet measured"
               }
             />
             <Stat

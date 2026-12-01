@@ -11,6 +11,8 @@ import { WHITEPAPER_PDF } from "@/lib/site";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsTabs } from "@/components/docs-tabs";
+import { evaluatesOnH100, type RunMeta } from "@/lib/run-mode";
+import { apiGetOrNull } from "@/lib/server-api";
 
 export const metadata: Metadata = { title: "Docs" };
 
@@ -141,7 +143,8 @@ const FAILURES: [string, string, string][] = [
   ],
 ];
 
-export default function DocsPage() {
+export default async function DocsPage() {
+  const h100 = evaluatesOnH100(await apiGetOrNull<RunMeta>("/v1/meta"));
   return (
     <div className="min-w-0 space-y-8">
       <DocsTabs active="guide" />
@@ -151,11 +154,21 @@ export default function DocsPage() {
         lede="How miners submit and how validators set weights, both from the command line, and what each failure means. The full protocol specification and the runbooks live in the repository."
       />
 
-      <Notice tone="sim" title="Running in simulation mode">
-        The chain, the randomness beacon and the GPU workers run in simulation
-        mode, and every number they produce is labelled. Network
-        mode runs the same services on the chain and on H100 workers.
-      </Notice>
+      {h100 ? (
+        <Notice tone="info" title="Evaluated on H100, on the RamCove dev chain">
+          Every submission is evaluated on the operator&apos;s H100 PCIe
+          worker, and the scores on this site come from that GPU. The chain
+          and the randomness beacon run as the RamCove dev chain, where miners
+          and validators sign with development keys. Network mode runs the
+          same services on the Bittensor chain.
+        </Notice>
+      ) : (
+        <Notice tone="sim" title="Running in simulation mode">
+          The chain, the randomness beacon and the GPU workers run in
+          simulation mode, and every number they produce is labelled. Network
+          mode runs the same services on the chain and on H100 workers.
+        </Notice>
+      )}
 
       <Card
         id="workflow"
@@ -282,7 +295,7 @@ uv run ramcove-miner status --submission sub_...`}
             </pre>
           </div>
           <p className="mt-4 text-[12.5px] leading-relaxed text-faint">
-            In simulation mode <Mono>--key-uri</Mono> takes a development key;
+            On the dev chain <Mono>--key-uri</Mono> takes a development key;
             in network mode the tool signs with your wallet&apos;s hotkey. It
             talks to the API given by <Mono>--api</Mono> (default{" "}
             <Mono>http://127.0.0.1:8787</Mono>). Submissions go through the
@@ -330,7 +343,7 @@ uv run ramcove-miner status --submission sub_...`}
               </li>
             </ul>
             <pre className="overflow-x-auto rounded-[var(--radius-sm)] border border-line bg-surface-2 p-4 font-mono text-[12px] leading-relaxed text-muted">
-              {`# simulation mode: a development key
+              {`# dev chain: a development key
 uv run ramcove-validator --api http://127.0.0.1:8787 \\
   --key-uri //YourDevKey
 
@@ -345,14 +358,19 @@ curl https://<operator host>:8788/v1/weights/signer`}
           </div>
           <p className="mt-4 text-[12.5px] leading-relaxed text-faint">
             The operator&apos;s evaluation workers run <Mono>ramcove-worker</Mono>{" "}
-            on whole H100 GPUs (Profile 1: H100 PCIe), each candidate in a hardware-virtualized VM
-            with no network, and a worker that cannot prove its isolation is
-            never given untrusted code (see the{" "}
+            on whole H100 GPUs (Profile 1: H100 PCIe).{" "}
+            {h100
+              ? "Here each candidate runs in its own container on an internal network with no route out; network mode runs each candidate in a hardware-virtualized VM with no network."
+              : "Each candidate runs in a hardware-virtualized VM with no network."}{" "}
+            A worker that cannot prove its isolation is never given untrusted
+            code (see the{" "}
             <Link href="/status" className="text-accent hover:underline">
               status page
             </Link>
-            ). The demo&apos;s workers use the simulated provider, and its
-            validators set weights on the dev chain.
+            ).{" "}
+            {h100
+              ? "Validators set weights on the dev chain here."
+              : "The demo's workers use the simulated provider, and its validators set weights on the dev chain."}
           </p>
         </Card>
 

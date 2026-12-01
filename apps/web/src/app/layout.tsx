@@ -3,6 +3,7 @@ import { SiteFooter } from "@/components/footer";
 import { TopNav } from "@/components/shell";
 import { PreviewProvider } from "@/components/preview";
 import { isPreview } from "@/lib/preview";
+import { evaluatesOnH100, type RunMeta } from "@/lib/run-mode";
 import { apiGetOrNull, snapshotTakenAt } from "@/lib/server-api";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
@@ -15,10 +16,9 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-type Meta = { env: string; network: string; simulated_chain: boolean };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const meta = await apiGetOrNull<Meta>("/v1/meta");
+  const meta = await apiGetOrNull<RunMeta>("/v1/meta");
   const preview = { on: isPreview(), takenAt: snapshotTakenAt() };
   return (
     <html lang="en" data-theme="light" suppressHydrationWarning>
@@ -54,7 +54,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           )}
           {children}
         </main>
-        <SiteFooter />
+        <SiteFooter h100={evaluatesOnH100(meta)} />
         </PreviewProvider>
       </body>
     </html>

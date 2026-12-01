@@ -244,8 +244,8 @@ function ChampionPanel({ data }: { data: Overview }) {
           </p>
         </div>
         {champion.capacity_measured && champion.capacity_simulated === false ? (
-          <Pill tone="ok" title="Measured on a real H100 worker">
-            measured on a real H100
+          <Pill tone="ok" title="Measured on the operator's H100 worker">
+            measured on H100
           </Pill>
         ) : (
           <SimulatedTag
@@ -928,7 +928,7 @@ function WhatIsReal({ realGpu = false }: { realGpu?: boolean }) {
     "Reading finalized Bittensor blocks",
     ...(realGpu
       ? [
-          "GPU evaluation on a real H100: vLLM in a container per submission (interim isolation, not yet the VM boundary)",
+          "GPU evaluation on an H100: vLLM in a container per submission (interim isolation, not yet the VM boundary)",
         ]
       : []),
   ];
@@ -950,7 +950,7 @@ function WhatIsReal({ realGpu = false }: { realGpu?: boolean }) {
       title={
         <>
           {realGpu
-            ? "A real H100 evaluates; the chain is still simulated,"
+            ? "An H100 evaluates; the chain is the dev chain,"
             : "Running in simulation mode,"}{" "}
           <span className="display-accent">every number labelled.</span>
         </>

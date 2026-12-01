@@ -31,7 +31,7 @@ const COLUMNS: {
   },
 ];
 
-export function SiteFooter() {
+export function SiteFooter({ h100 = false }: { h100?: boolean }) {
   return (
     <footer className="border-t border-line">
       <div className="mx-auto grid max-w-[1200px] gap-12 px-5 pb-10 pt-16 sm:px-8 lg:grid-cols-[1.3fr_2fr]">
@@ -79,9 +79,9 @@ export function SiteFooter() {
       </div>
       <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-6 sm:px-8">
         <p className="max-w-3xl text-[12.5px] leading-relaxed text-faint">
-          This site shows the RamCove subnet running in simulation mode: the
-          chain, the beacon and the GPU workers are simulated, and every number
-          they produce is labelled.
+          {h100
+            ? "This site shows the RamCove subnet live: submissions are evaluated on an H100 worker, and the chain and the randomness beacon run as the RamCove dev chain."
+            : "This site shows the RamCove subnet running in simulation mode: the chain, the beacon and the GPU workers are simulated, and every number they produce is labelled."}
         </p>
       </div>
     </footer>
