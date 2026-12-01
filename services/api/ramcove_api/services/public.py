@@ -121,7 +121,30 @@ def mask_hotkey(hk: str | None) -> str | None:
     return None if not hk else f"{hk[:6]}…{hk[-4:]}"
 
 
+def run_mode_notice(simulated_chain: bool, gpu: dict) -> str:
+    """One sentence that says what runs where. The GPU side follows the enabled workers, not the env name:
+    a demo deployment can evaluate on a real H100 while its chain is still the dev chain."""
+    if not simulated_chain:
+        return "Network mode: the services read the Bittensor chain."
+    if gpu["real"] and not gpu["simulated"]:
+        return (
+            "Submissions are evaluated on H100 workers, and every score comes from that GPU. The chain and the "
+            "randomness beacon run as the RamCove dev chain, with development keys."
+        )
+    if gpu["real"]:
+        return (
+            "H100 workers and simulated workers both evaluate here, and every simulated number is labelled. "
+            "The chain and the randomness beacon run as the RamCove dev chain."
+        )
+    return (
+        "Simulation mode: the chain, beacon and GPU workers are simulated, and every number they "
+        "produce is labelled."
+    )
+
+
 def meta(ctx: AppContext) -> dict:
+    with tx(ctx.engine) as conn:
+        gpu = gpu_workers(conn)
     return {
         "product": "RamCove",
         "tagline": "More AI. Same GPU.",
@@ -130,10 +153,8 @@ def meta(ctx: AppContext) -> dict:
         "simulated_chain": ctx.settings.simulated_chain,
         "chain_writes_enabled": ctx.settings.chain_writes_enabled,
         "demo_features": ctx.settings.demo_features,
-        "notice": (
-            "Simulation mode: the chain, beacon and GPU workers are simulated, and every number they "
-            "produce is labelled."
-        ),
+        "gpu_workers": gpu,
+        "notice": run_mode_notice(ctx.settings.simulated_chain, gpu),
     }
 
 
