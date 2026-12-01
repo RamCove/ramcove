@@ -22,6 +22,9 @@ mkdir -p "$R/logs/engine" "$R/tmp"
 
 systemctl stop "$UNIT" 2>/dev/null || true
 systemctl reset-failed "$UNIT" 2>/dev/null || true
+# an engine the stopped worker started is orphaned and still holds the GPU's memory: remove it first
+# (the API releases the job that worker held when the new worker asks for work, and it starts again)
+docker ps -aq --filter label=ramcove=engine | xargs -r docker rm -f >/dev/null
 systemd-run --unit "$UNIT" \
   --description "RamCove evaluation worker w-h100-1 (H100 PCIe; container isolation, interim)" \
   --working-directory "$R/app" \
