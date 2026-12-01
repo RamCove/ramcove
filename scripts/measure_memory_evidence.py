@@ -31,7 +31,7 @@ from ramcove_protocol.rules import ProfileVersion
 
 
 def load_profile() -> ProfileVersion:
-    with open("config/profiles/ramcove-p1@1.1.0.json") as f:
+    with open("config/profiles/ramcove-p1@1.2.0.json") as f:
         return ProfileVersion.model_validate(json.load(f))
 
 

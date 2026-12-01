@@ -26,7 +26,7 @@ from .helpers import (
 )
 
 # the engine commit the active profile pins (read, not hard-coded, so an engine update does not break this)
-ENGINE_COMMIT = json.loads((ROOT / "config/profiles/ramcove-p1@1.1.0.json").read_text())["engine"]["commit"]
+ENGINE_COMMIT = json.loads((ROOT / "config/profiles/ramcove-p1@1.2.0.json").read_text())["engine"]["commit"]
 
 pytestmark = pytest.mark.db
 

@@ -13,7 +13,7 @@ import pytest
 from ramcove_api.config import ROOT
 from ramcove_protocol.rules import ProfileVersion
 
-PROFILE = ROOT / "config/profiles/ramcove-p1@1.1.0.json"
+PROFILE = ROOT / "config/profiles/ramcove-p1@1.2.0.json"
 ENGINE_ARGS = ROOT / "config/engine_args/ramcove-p1-h100pcie-qwen38-27b-fp8@1.1.0.json"
 
 
@@ -57,3 +57,15 @@ def test_changing_any_pinned_value_changes_the_rule_hash(raw, path, value):
     changed = json.loads(json.dumps(raw))
     changed.setdefault(path[0], {})[path[1]] = value
     assert ProfileVersion.model_validate(changed).rule_hash() != before
+
+
+def test_version_1_2_0_changes_only_the_first_token_allowance(raw):
+    """1.2.0 gives the first token 2 s + 0.1 s per 1,000 prompt tokens (1.1.0 gave 1 s): measured on the H100
+    PCIe, a single request meets either, but two long prompts that overlap miss the 1 s allowance, which held
+    the champion near 0.2 req/s; with 2 s it passed at 0.4 req/s and still failed at 0.5 (burst recovery)."""
+    old = json.loads((ROOT / "config/profiles/ramcove-p1@1.1.0.json").read_text())
+    assert raw["version"] == "1.2.0" and raw["latency"]["ttft_base_ms"] == 2000
+    assert ProfileVersion.model_validate(old).latency.ttft_base_ms == 1000
+    changed = {k for k in raw if raw[k] != old.get(k)}
+    assert changed == {"version", "latency"}
+    assert {k for k in raw["latency"] if raw["latency"][k] != old["latency"].get(k)} == {"ttft_base_ms"}

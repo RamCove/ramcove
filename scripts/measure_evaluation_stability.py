@@ -32,7 +32,7 @@ def main() -> None:
     ap.add_argument("--out", default="var/evaluation-stability.json")
     args = ap.parse_args()
 
-    with open("config/profiles/ramcove-p1@1.1.0.json") as f:
+    with open("config/profiles/ramcove-p1@1.2.0.json") as f:
         profile = ProfileVersion.model_validate(json.load(f))
     champion = by_name("champion-v0-tuned")["params"]
 

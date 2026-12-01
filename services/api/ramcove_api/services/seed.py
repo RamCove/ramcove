@@ -114,7 +114,7 @@ def seed_base(ctx: AppContext) -> dict:
     if not ctx.settings.demo_features:
         raise ServiceError("disabled", "seeding is only available in demo mode", 403)
     profile = ProfileVersion.model_validate(
-        json.loads((ROOT / "config/profiles/ramcove-p1@1.1.0.json").read_text())
+        json.loads((ROOT / "config/profiles/ramcove-p1@1.2.0.json").read_text())
     )
     with tx(ctx.engine) as conn:
         if conn.execute(select(profile_versions)).first():
