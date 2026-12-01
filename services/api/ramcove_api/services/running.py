@@ -134,13 +134,10 @@ def _rate(p: dict) -> str:
     return f"{(p.get('rate_milli_rps') or 0) / 1000:.3f} req/s"
 
 
-def _minutes(seconds: float) -> str:
-    return f"{round(seconds / 60)}-minute"
-
-
 def activity(stage: str, p: dict, profile: ProfileVersion) -> tuple[str, dict[str, Any]]:
     """One plain sentence for what the worker is doing this minute, and how far that activity is:
-    ``{"seconds": n}`` for a timed run (it started at the last progress event) or ``{"done", "total"}``."""
+    ``{"seconds": n}`` for a timed run (it started at the last progress event) or ``{"done", "total"}``.
+    The sentence leaves out what the dashboard draws as a bar (a run's length, a count of questions)."""
     step = p.get("step")
     rate = _rate(p)
     run = p.get("run")
@@ -153,27 +150,29 @@ def activity(stage: str, p: dict, profile: ProfileVersion) -> tuple[str, dict[st
         if p.get("confirm"):
             window = p.get("window_s") or CONFIRM_WINDOW_S
             idx, of = p.get("confirm_index"), p.get("confirm_of")
-            which = f" {idx} of {of}" if idx and of else ""
-            return (
-                f"Confirmation run{which}: {_minutes(window)} run at {rate} (run {run} of this step)",
-                {"seconds": window + RUN_TAIL_S},
+            sentence = (
+                f"Confirmation run {idx} of {of} at {rate}"
+                if idx and of
+                else f"Confirmation run at {rate} (run {run} of this step)"
             )
+            return sentence, {"seconds": window + RUN_TAIL_S}
         window = p.get("window_s") or READING_WINDOW_S
-        return (
-            f"Search run {run}: {_minutes(window)} run at {rate}",
-            {"seconds": window + RUN_TAIL_S},
-        )
+        return f"Search run {run} at {rate}", {"seconds": window + RUN_TAIL_S}
     if step in ("screen_questions", "quality", "champion_answers") and p.get("total"):
         done, total = p.get("done") or 0, p["total"]
         if stage == "screen" and done >= total:
             return "Smoke load: two minutes of traffic, then the memory check", {"seconds": SMOKE_S}
-        who = "The champion answers" if step == "champion_answers" else "Answering"
-        return f"{who} questions: {done:,} of {total:,}", {"done": done, "total": total}
+        sentence = {
+            "screen_questions": "Answering the smoke questions",
+            "quality": "Answering this period's questions",
+            "champion_answers": "The champion answers this period's questions",
+        }[step]
+        return sentence, {"done": done, "total": total}
     if step == "reading":
         over = p.get("over_champion_ppm")
         at = "the champion's score" if not over else f"the champion's score {over / 1e4:+.1f}%"
         return (
-            f"Reading {p.get('reading', 1)}, run {run}: 8-minute run at {at} ({rate})",
+            f"Reading {p.get('reading', 1)}, run {run} at {at} ({rate})",
             {"seconds": SEARCH_RUN_S},
         )
     if step == "memory":
@@ -182,12 +181,12 @@ def activity(stage: str, p: dict, profile: ProfileVersion) -> tuple[str, dict[st
             {"seconds": SEARCH_RUN_S},
         )
     if step == "short_request":
-        return f"Short-request check: 10-minute run at {rate}", {"seconds": CTL_RUN_S}
+        return f"Short-request check at {rate}", {"seconds": CTL_RUN_S}
     if step == "live_conversations":
-        return f"Real conversations: 20-minute run at {rate}", {"seconds": LIVE_RUN_S}
+        return f"Real conversations at {rate}", {"seconds": LIVE_RUN_S}
     if step == "soak":
         minutes = p.get("minutes") or round(SOAK_WINDOW_S / 60)
-        return f"Soak: {minutes}-minute run at {rate}", {"seconds": minutes * 60 + RUN_TAIL_S}
+        return f"Soak: {minutes} minutes at {rate}", {"seconds": minutes * 60 + RUN_TAIL_S}
     # nothing reported yet: the engine is starting
     if stage == "screen":
         return "Building the patch and starting the engine", {"seconds": BUILD_AND_START_S}

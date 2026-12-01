@@ -41,7 +41,7 @@ def test_a_calibration_in_its_confirmation_runs(profile):
         "Question-bank answers",
     ]
     assert states(v) == ["current", "next", "next", "next"]
-    assert v["now"] == "Confirmation run: 20-minute run at 0.394 req/s (run 9 of this step)"
+    assert v["now"] == "Confirmation run at 0.394 req/s (run 9 of this step)"
     assert v["activity"] == {"seconds": 1212.0, "started_at": T0 + timedelta(minutes=106)}
     assert v["started_at"] == T0 and v["step_started_at"] == T0  # the first step began with the job
     # this run's rest, one more confirmation (the worker did not say which one this is), then the later steps
@@ -56,7 +56,7 @@ def test_the_worker_can_say_which_confirmation_it_is(profile):
     p = {"step": "champion_score", "run": 8, "rate_milli_rps": 394, "confirm": True, "window_s": 1200}
     last = view(profile, "calibration", {**p, "confirm_index": 3, "confirm_of": 3}, event_min=0)
     first = view(profile, "calibration", {**p, "confirm_index": 1, "confirm_of": 3}, event_min=0)
-    assert last["now"].startswith("Confirmation run 3 of 3: 20-minute run")
+    assert last["now"] == "Confirmation run 3 of 3 at 0.394 req/s"
     assert first["remaining_s"] - last["remaining_s"] == int(2 * CONFIRM_RUN_S)
 
 
@@ -64,7 +64,7 @@ def test_a_search_run_and_the_engine_start(profile):
     search = view(
         profile, "calibration", {"step": "champion_score", "run": 4, "rate_milli_rps": 458}, event_min=0
     )
-    assert search["now"] == "Search run 4: 8-minute run at 0.458 req/s"
+    assert search["now"] == "Search run 4 at 0.458 req/s"
     start = view(profile, "calibration", {"step": "champion_score", "rate_milli_rps": 500}, event_min=0)
     assert start["now"] == "Starting the engine, then the first run at 0.500 req/s"
     # starting adds the engine start and one more search run to what a run-4 search has left
@@ -78,7 +78,7 @@ def test_later_calibration_steps(profile):
     answers = {"step": "champion_answers", "done": 1200, "total": 4000, "step_started_at": T0.isoformat()}
     a = view(profile, "calibration", answers, event_min=0)
     assert (a["step"], states(a)) == (4, ["done", "done", "done", "current"])
-    assert a["now"] == "The champion answers questions: 1,200 of 4,000"
+    assert a["now"] == "The champion answers this period's questions"
     assert a["activity"] == {"done": 1200, "total": 4000}
     assert a["remaining_s"] == int(2800 * SECONDS_PER_QUESTION)
     assert a["step_started_at"] == T0
@@ -95,7 +95,7 @@ def test_screening_steps(profile):
     assert (start["step"], start["steps"]) == (1, 3)
     assert start["now"] == "Building the patch and starting the engine"
     q = view(profile, "screen", {"step": "screen_questions", "done": 100, "total": 200}, event_min=0)
-    assert (q["step"], q["now"]) == (2, "Answering questions: 100 of 200")
+    assert (q["step"], q["now"]) == (2, "Answering the smoke questions")
     assert q["remaining_s"] == int(100 * SECONDS_PER_QUESTION + SMOKE_S)
     smoke = view(profile, "screen", {"step": "screen_questions", "done": 200, "total": 200}, event_min=0)
     assert (smoke["step"], states(smoke)) == (3, ["done", "done", "current"])
@@ -114,10 +114,10 @@ def test_an_evaluation_names_the_winner_checks_as_conditional(profile):
         event_min=0,
     )
     assert r["step"] == 2
-    assert r["now"] == "Reading 1, run 2: 8-minute run at the champion's score +3.0% (0.410 req/s)"
+    assert r["now"] == "Reading 1, run 2 at the champion's score +3.0% (0.410 req/s)"
     soak = view(profile, "full", {"step": "soak", "rate_milli_rps": 360, "minutes": 60}, event_min=0)
     assert (soak["step"], soak["if_winner_s"]) == (3, None)
-    assert soak["now"] == "Soak: 60-minute run at 0.360 req/s"
+    assert soak["now"] == "Soak: 60 minutes at 0.360 req/s"
 
 
 def test_a_reproduction_is_one_step(profile):

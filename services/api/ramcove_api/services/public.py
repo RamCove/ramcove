@@ -1106,6 +1106,7 @@ def running_calibrations(conn, profile, at) -> list[dict]:
         {
             "submission_id": None,
             "kind": "calibration",
+            "champion_version": j.champion_version,
             "worker": j.lease_worker,
             "hotkey": None,
             "lineage": "calibration",

@@ -175,7 +175,7 @@ def test_a_calibration_reports_every_run_and_shows_as_running(ctx):
             t = row["current_stage"]["timeline"]
             assert (t["step"], t["steps"]) == (1, 4)
             assert [s["state"] for s in t["plan"]] == ["current", "next", "next", "next"]
-            assert t["now"] == "Search run 1: 8-minute run at 0.500 req/s"
+            assert t["now"] == "Search run 1 at 0.500 req/s"
             assert t["started_at"] <= t["activity"]["started_at"] < t["finish_at"]
         if event["step"] == "short_request":
             row = next(r for r in public.dashboard(ctx)["running"] if r.get("kind") == "calibration")
