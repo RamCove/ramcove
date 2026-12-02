@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 
 from ramcove_chain.devchain import DevChain
-from ramcove_chain.network import DEVCHAIN
+from ramcove_chain.network import DEVCHAIN, KNOWN
 from ramcove_protocol.reservation import CapacityPlan
 from ramcove_protocol.rules import ProfileVersion
 from sqlalchemy import Connection, Engine, func, select
@@ -24,6 +25,7 @@ from ..store.schema import profile_versions, submissions, workers
 from ..store.schema import settings as settings_t
 
 DEMO_OWNER_HOTKEY_URI = "//RamCoveDemoSubnetOwner"
+_NETWORK_CHAIN_LOCK = threading.Lock()
 WORKER_HEARTBEAT_FRESH_S = 120
 
 
@@ -65,21 +67,35 @@ class AppContext:
     settings: Settings
     signer: ServiceSigner
     artifacts: ArtifactStore
+    _network_chain: object = field(default=None, repr=False, compare=False)
 
     @property
     def operator_hotkey(self) -> str:
-        return Keypair.create_from_uri(DEMO_OWNER_HOTKEY_URI).ss58_address
+        """The subnet owner's hotkey: weight with no king burns to it. On a network it is read from the chain."""
+        if self.settings.simulated_chain:
+            return Keypair.create_from_uri(DEMO_OWNER_HOTKEY_URI).ss58_address
+        return self.network_chain().subnet_operator_hotkey(self.settings.netuid)
 
-    def chain(self, conn: Connection) -> DevChain:
-        if not self.settings.simulated_chain:
-            raise ServiceError(
-                "chain_unavailable", "only the simulated dev chain is wired in this build", 503
-            )
-        return DevChain(SqlDevChainStore(conn), finality_lag=2)
+    def chain(self, conn: Connection | None):
+        """The dev chain in simulation; on a network, a read-only view of the real chain (no connection used)."""
+        if self.settings.simulated_chain:
+            return DevChain(SqlDevChainStore(conn), finality_lag=2)
+        return self.network_chain()
+
+    def network_chain(self):
+        if self._network_chain is None:
+            from .network_chain import NetworkChain
+
+            with _NETWORK_CHAIN_LOCK:
+                if self._network_chain is None:
+                    self._network_chain = NetworkChain(
+                        self.settings.chain_endpoint, KNOWN[self.settings.network]
+                    )
+        return self._network_chain
 
     @property
     def network_identity(self):
-        return DEVCHAIN
+        return DEVCHAIN if self.settings.simulated_chain else KNOWN[self.settings.network]
 
     def profile(self, conn: Connection, profile_id: str | None = None) -> ProfileVersion:
         q = select(profile_versions.c.body).where(profile_versions.c.active)

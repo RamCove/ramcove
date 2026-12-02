@@ -2,7 +2,8 @@
 
 - ``demo``: deterministic dev chain, dev beacon, simulated worker, demo identities and seed scenarios.
 - ``local``: same simulated chain but no demo sign-in or seed endpoints.
-- ``testnet``: real read-only chain reads; writes stay disabled unless separately authorized (not in this build).
+- ``testnet``: reads the Bittensor test network (``RAMCOVE_NETUID`` and ``RAMCOVE_SIGNER_KEY_FILE`` required); chain
+  writes stay disabled.
 - ``mainnet`` is refused by this build.
 """
 
@@ -39,6 +40,10 @@ class Settings:
     # The operator platform's secret for the question banks. Each period's seed is derived from it, so it must
     # never reach a repository or a worker; workers receive only the current period's seed.
     bank_secret: bytes | None = None
+    # Network mode: the node the API reads (its genesis is checked against the pinned network identity) and
+    # the operator's signing key for admissions, reports and weight results.
+    chain_endpoint: str = ""
+    signer_key_file: Path | None = None
 
     @property
     def simulated_chain(self) -> bool:
@@ -52,6 +57,10 @@ def load_settings() -> Settings:
     if env not in {"demo", "local", "testnet", "test"}:
         raise ConfigError(f"unknown RAMCOVE_ENV {env!r}")
     network = "test" if env == "testnet" else "ramcove-devchain"
+    netuid = int(os.environ.get("RAMCOVE_NETUID", "0"))
+    if network != "ramcove-devchain" and netuid <= 0:
+        raise ConfigError("network mode needs RAMCOVE_NETUID: the subnet's netuid on that network")
+    key_file = os.environ.get("RAMCOVE_SIGNER_KEY_FILE", "").strip()
     return Settings(
         env=env,
         database_url=os.environ.get(
@@ -64,7 +73,7 @@ def load_settings() -> Settings:
         network=network,
         demo_features=env in {"demo", "test"},
         chain_writes_enabled=False,
-        netuid=int(os.environ.get("RAMCOVE_NETUID", "0")),
+        netuid=netuid,
         allowed_origins=tuple(
             o.strip()
             for o in os.environ.get(
@@ -74,7 +83,15 @@ def load_settings() -> Settings:
         ),
         demo_auto_review_s=int(os.environ.get("RAMCOVE_DEMO_AUTO_REVIEW_S", "0")),
         bank_secret=_bank_secret(env),
+        chain_endpoint=os.environ.get("RAMCOVE_CHAIN_ENDPOINT", "").strip()
+        or DEFAULT_ENDPOINTS.get(network, ""),
+        signer_key_file=Path(key_file) if key_file else None,
     )
+
+
+# Public endpoints by network name. The endpoint is never trusted: the reader checks its genesis hash against
+# the network identity pinned in ramcove_chain.network before any read.
+DEFAULT_ENDPOINTS = {"test": "wss://test.finney.opentensor.ai:443"}
 
 
 # Demo, test and local runs have no operator secret to protect; they use this labelled stand-in. Any other

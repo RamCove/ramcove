@@ -82,9 +82,24 @@ def main(argv: list[str] | None = None) -> int:
         ("worker-disable", "stop giving a worker jobs"),
     ):
         sub.add_parser(name, help=what).add_argument("worker_id")
+    p_signer = sub.add_parser(
+        "signer-new", help="make the operator's signing key for network mode (prints its public address)"
+    )
+    p_signer.add_argument("path", help="where to write it (owner-only; an existing file is never replaced)")
     p_openapi = sub.add_parser("openapi", help="write the OpenAPI document")
     p_openapi.add_argument("--out", default=str(ROOT / "var/openapi.json"))
     args = parser.parse_args(argv)
+
+    if args.cmd == "signer-new":
+        from .signing import new_signer_key
+
+        try:
+            address = new_signer_key(Path(args.path))
+        except FileExistsError:
+            print(f"{args.path} exists; refusing to replace a signing key", file=sys.stderr)
+            return 1
+        print(f"wrote {args.path}; public address (pin this in the validator): {address}")
+        return 0
 
     if args.cmd == "openapi":
         spec = create_app(build_context()).openapi()
