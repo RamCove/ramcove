@@ -27,6 +27,7 @@ from ..store.schema import (
 from .context import AppContext
 from .queue import (
     _lose,
+    calibration_record,
     current_champion,
     king_queue,
     promoted_gains_since,
@@ -343,6 +344,7 @@ def suspend_and_rollback(
             artifact_sha256=prev.artifact_sha256 if prev else None,
             rule_hash=profile.rule_hash(),
             capacity_milli_rps=prev.capacity_milli_rps if prev else None,
+            capacity_measured=bool(prev.capacity_measured) if prev else False,
             bound_gain_ppm=prev.bound_gain_ppm if prev else None,
             status="current",
             attribution={
@@ -361,13 +363,18 @@ def suspend_and_rollback(
         )
     ).all():
         requeue_evaluation(conn, ctx, other, f"rollback to a safe stack (version {new_version})")
-    conn.execute(
-        update(workers).where(workers.c.profile_id == profile_id).values(calibrated_champion_version=None)
-    )
+    # the restored stack was measured before: each worker that calibrated it under this profile keeps that score
+    # and the queue goes on at once; only a worker that never measured it calibrates it now
+    reused = restore_calibrations(conn, profile_id, profile.rule_hash(), prev, new_version)
+    # a calibration still measuring the suspended champion is cancelled: its worker stops it at its next report
     conn.execute(
         update(jobs)
-        .where(jobs.c.stage == "calibration", jobs.c.status == "queued")
-        .values(status="cancelled")
+        .where(
+            jobs.c.profile_id == profile_id,
+            jobs.c.stage == "calibration",
+            jobs.c.status.in_(["queued", "leased"]),
+        )
+        .values(status="cancelled", updated_at=now())
     )
     audit.append(
         conn,
@@ -384,4 +391,55 @@ def suspend_and_rollback(
         public=True,
     )
     publish_weight_plan(conn, ctx, profile_id)
-    return {"ok": True, "suspended_version": champ.version, "current_version": new_version}
+    return {
+        "ok": True,
+        "suspended_version": champ.version,
+        "current_version": new_version,
+        "calibration_reused_on": reused,
+    }
+
+
+def restore_calibrations(
+    conn: Connection, profile_id: str, rule_hash: str, prev, new_version: int
+) -> list[str]:
+    """Give each worker back its calibration of the stack a rollback restores: the latest one it completed for a
+    champion with the same artifact, under the same rules. The same code on the same worker measures the same,
+    so it is not measured again. A worker without one is marked uncalibrated and calibrates the restored
+    version. Answers to a newer question bank are refreshed by the first evaluation, as after a rotation."""
+    reused = []
+    for w in conn.execute(select(workers).where(workers.c.profile_id == profile_id)).all():
+        row = (
+            conn.execute(
+                select(jobs.c.result)
+                .select_from(
+                    jobs.join(
+                        champions,
+                        (champions.c.profile_id == jobs.c.profile_id)
+                        & (champions.c.version == jobs.c.champion_version),
+                    )
+                )
+                .where(
+                    jobs.c.profile_id == profile_id,
+                    jobs.c.stage == "calibration",
+                    jobs.c.status == "done",
+                    jobs.c.lease_worker == w.id,
+                    jobs.c.rule_hash == rule_hash,
+                    champions.c.artifact_sha256.is_not_distinct_from(prev.artifact_sha256 if prev else None),
+                )
+                .order_by(jobs.c.updated_at.desc())
+                .limit(1)
+            ).first()
+            if prev
+            else None
+        )
+        if row and (row.result or {}).get("capacity_milli_rps"):
+            readiness = {**(w.readiness or {}), "calibration": calibration_record(row.result)}
+            conn.execute(
+                update(workers)
+                .where(workers.c.id == w.id)
+                .values(calibrated_champion_version=new_version, calibrated_at=now(), readiness=readiness)
+            )
+            reused.append(w.id)
+        else:
+            conn.execute(update(workers).where(workers.c.id == w.id).values(calibrated_champion_version=None))
+    return reused

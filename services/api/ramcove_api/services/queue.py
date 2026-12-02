@@ -193,6 +193,24 @@ def lease_started_at(job, profile) -> datetime | None:
     return job.lease_expires_at - timedelta(seconds=getattr(profile.deadlines, field))
 
 
+CALIBRATION_KEYS = (
+    "capacity_milli_rps",
+    "tight_capacity_milli_rps",
+    "flag",
+    "pctl",
+    "answers",
+    "under_load",
+    "kv_tokens",
+    "peak_gpu_mib",
+    "simulated",
+)
+
+
+def calibration_record(result: dict) -> dict:
+    """What a worker keeps from a calibration: the champion's fixed scores, baselines and answers."""
+    return {k: result[k] for k in CALIBRATION_KEYS if k in result}
+
+
 def champion_own_answers(conn: Connection, champ, profile, bank: dict | None) -> dict | None:
     """A crowned submission's answers to this period's offline questions, from its own evaluation under this
     profile: the same artifact answering the same questions with the same seed, so its calibration reuses
@@ -402,6 +420,9 @@ def progress(ctx: AppContext, worker_id: str, job_id: str, event: dict) -> dict:
         job = conn.execute(select(jobs).where(jobs.c.id == job_id)).first()
         if job is None:
             raise ServiceError("not_found", "job not found", 404)
+        if job.status == "cancelled" and job.lease_worker == worker_id:
+            # e.g. a calibration of a champion that was rolled back: the worker stops it instead of finishing
+            raise ServiceError("job_cancelled", "this job was cancelled; stop it", 410)
         if job.status != "leased" or job.lease_worker != worker_id:
             raise ServiceError("not_lease_holder", "this worker does not hold the lease", 409)
         # when the current step began, kept here rather than trusted from the worker; unknown (absent) for a
@@ -451,21 +472,7 @@ def complete(ctx: AppContext, worker_id: str, job_id: str, result: dict) -> dict
         if job.stage == "calibration":
             w = conn.execute(select(workers).where(workers.c.id == worker_id)).first()
             readiness = dict(w.readiness)
-            readiness["calibration"] = {
-                k: result[k]
-                for k in (
-                    "capacity_milli_rps",
-                    "tight_capacity_milli_rps",
-                    "flag",
-                    "pctl",
-                    "answers",
-                    "under_load",
-                    "kv_tokens",
-                    "peak_gpu_mib",
-                    "simulated",
-                )
-                if k in result
-            }
+            readiness["calibration"] = calibration_record(result)
             conn.execute(
                 update(workers)
                 .where(workers.c.id == worker_id)
