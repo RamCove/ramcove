@@ -472,10 +472,11 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
                     )
                 ).all()
             ]
+        shown = shown_state(r, rolled_back_versions(conn))
         out = {
             "submission_id": r.id,
-            "state": r.state,
-            "state_label": STAGE_LABEL.get(r.state, r.state),
+            "state": shown["state"],
+            "state_label": shown["state_label"],
             "hotkey": r.hotkey if privileged else mask_hotkey(r.hotkey),
             "lineage": r.lineage,
             "profile_id": r.profile_id,
@@ -493,9 +494,7 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
             "margin_ppm": profile.replacement.delta_ppm,
             "grid_step_ppm": profile.replacement.grid_step_ppm,
             "clear_win_ppm": profile.replacement.clear_win_ppm,
-            "outcome": {"code": None, "summary": None}
-            if r.state in HELD_STATES
-            else {"code": r.outcome_code, "summary": r.outcome_summary},
+            "outcome": shown["outcome"],
             # what a miner changed is the miner's until it wins: the description is shown to its author and,
             # once it is a champion (whose code is published), to everyone
             "method": art.manifest.get("method") if art and (privileged or r.state == "promoted") else None,
@@ -597,19 +596,19 @@ def my_submissions(ctx: AppContext, hotkey: str) -> dict:
             .order_by(submissions.c.created_at.desc())
             .limit(100)
         ).all()
+        rolled = rolled_back_versions(conn)
+        shown = {r.id: shown_state(r, rolled) for r in rows}
         return {
             "items": [
                 {
                     "submission_id": r.id,
-                    "state": r.state,
-                    "state_label": STAGE_LABEL.get(r.state, r.state),
+                    "state": shown[r.id]["state"],
+                    "state_label": shown[r.id]["state_label"],
                     "lineage": r.lineage,
                     "created_at": r.created_at,
                     "updated_at": r.updated_at,
                     "admission_key": [r.admission_block, r.admission_index] if r.admission_block else None,
-                    "outcome": {"code": None, "summary": None}
-                    if r.state in HELD_STATES
-                    else {"code": r.outcome_code, "summary": r.outcome_summary},
+                    "outcome": shown[r.id]["outcome"],
                     "support_ref": r.support_ref,
                     "first_gain_ppm": None if r.state in GAIN_HELD_STATES else r.first_gain_ppm,
                     "bound_gain_ppm": None if r.state in GAIN_HELD_STATES else r.bound_gain_ppm,
@@ -1033,7 +1032,48 @@ def dashboard_group(state: str) -> str:
     for group, states in DASHBOARD_GROUPS.items():
         if state in states:
             return group
+    if state == ROLLED_BACK:
+        return "closed"
     return "in_progress"
+
+
+ROLLED_BACK = "rolled_back"
+
+
+def rolled_back_versions(conn) -> dict[str, int]:
+    """Submissions whose latest crowning was rolled back, with that champion version. The submission
+    itself stays promoted in the record; public views show it as rolled back, not as the champion. A stack
+    restored by a later rollback is crowned again, so it is not in this map."""
+    latest: dict[str, tuple[int, str]] = {}
+    for sid, version, status in conn.execute(
+        select(champions.c.submission_id, champions.c.version, champions.c.status).where(
+            champions.c.submission_id.is_not(None)
+        )
+    ):
+        if sid not in latest or version > latest[sid][0]:
+            latest[sid] = (version, status)
+    return {sid: v for sid, (v, status) in latest.items() if status == "rolled_back"}
+
+
+def shown_state(r, rolled: dict[str, int]) -> dict:
+    """The state, its label and the outcome a public view shows for one submission row."""
+    if r.state == S.PROMOTED.value and r.id in rolled:
+        return {
+            "state": ROLLED_BACK,
+            "state_label": "Rolled back",
+            "outcome": {
+                "code": ROLLED_BACK,
+                "summary": f"Crowned as champion version {rolled[r.id]}, then rolled back; "
+                "it holds no king slot.",
+            },
+        }
+    return {
+        "state": r.state,
+        "state_label": STAGE_LABEL.get(r.state, r.state),
+        "outcome": {"code": None, "summary": None}
+        if r.state in HELD_STATES
+        else {"code": r.outcome_code, "summary": r.outcome_summary},
+    }
 
 
 def dashboard(ctx: AppContext, limit: int = 80) -> dict:
@@ -1049,6 +1089,17 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             .group_by(submissions.c.state)
         ):
             counts[dashboard_group(state)] += n
+        rolled = rolled_back_versions(conn)
+        if rolled:  # rolled back: no longer counted with the kings
+            n_rolled = conn.execute(
+                select(func.count()).where(
+                    submissions.c.profile_id == profile.profile_id,
+                    submissions.c.id.in_(list(rolled)),
+                    submissions.c.state == S.PROMOTED.value,
+                )
+            ).scalar()
+            counts["promoted"] -= n_rolled
+            counts["closed"] += n_rolled
         rows = conn.execute(
             select(submissions)
             .where(submissions.c.profile_id == profile.profile_id)
@@ -1080,6 +1131,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
         for r in rows:
             art = arts.get(r.artifact_sha256)
             job = live_jobs.get(r.id)
+            shown = shown_state(r, rolled)
             items.append(
                 {
                     "submission_id": r.id,
@@ -1091,9 +1143,9 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                     else None,
                     "mechanism": art.manifest.get("mechanism") if art and r.state == "promoted" else None,
                     "trusted_fixture": art.trusted_fixture if art else None,
-                    "state": r.state,
-                    "state_label": STAGE_LABEL.get(r.state, r.state),
-                    "group": dashboard_group(r.state),
+                    "state": shown["state"],
+                    "state_label": shown["state_label"],
+                    "group": dashboard_group(shown["state"]),
                     "current_stage": None
                     if job is None
                     else {
@@ -1113,9 +1165,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                     "first_gain_ppm": None if r.state in GAIN_HELD_STATES else r.first_gain_ppm,
                     "bound_gain_ppm": None if r.state in GAIN_HELD_STATES else r.bound_gain_ppm,
                     "run_time": run_summary(runs.get(r.id, [])),
-                    "outcome": None
-                    if not r.outcome_code or r.state in HELD_STATES
-                    else {"code": r.outcome_code, "summary": r.outcome_summary},
+                    "outcome": shown["outcome"] if shown["outcome"]["code"] else None,
                     "created_at": r.created_at,
                     "updated_at": r.updated_at,
                 }
@@ -1130,9 +1180,9 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                 entry["example"] = entry["example"] or r.outcome_summary
         miners: dict[str, dict] = {}
         for r in conn.execute(
-            select(submissions.c.hotkey, submissions.c.state, submissions.c.bound_gain_ppm).where(
-                submissions.c.profile_id == profile.profile_id
-            )
+            select(
+                submissions.c.id, submissions.c.hotkey, submissions.c.state, submissions.c.bound_gain_ppm
+            ).where(submissions.c.profile_id == profile.profile_id)
         ):
             m = miners.setdefault(
                 r.hotkey,
@@ -1145,6 +1195,8 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                 },
             )
             m["submissions"] += 1
+            if r.id in rolled:  # rolled back: neither a promotion nor a gain that stands
+                continue
             group = dashboard_group(r.state)
             if group in ("promoted", "rejected"):
                 m[group] += 1
