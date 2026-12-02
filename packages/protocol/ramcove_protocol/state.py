@@ -26,6 +26,9 @@ class S(StrEnum):
     REPRODUCE_QUEUED = "reproduce_queued"
     REPRODUCING = "reproducing"
     IN_REVIEW = "in_review"  # a winner held for review before promotion
+    # a finished result that did not win, held for a few minutes before it is final (only when a hold is
+    # configured; otherwise it is final at once)
+    RESULT_HELD = "result_held"
     READY_FOR_PROMOTION = "ready_for_promotion"  # technically approved; waiting registration and order
     # terminal
     PROMOTED = "promoted"
@@ -61,6 +64,7 @@ ACTIVE = frozenset(
         S.REPRODUCE_QUEUED,
         S.REPRODUCING,
         S.IN_REVIEW,
+        S.RESULT_HELD,
         S.READY_FOR_PROMOTION,
     }
 )
@@ -79,6 +83,10 @@ TRANSITIONS: dict[str, dict[S, S]] = {
     "screen_decisive_fail": {S.SCREENING: S.REJECTED_SCREEN},
     "eval_start": {S.EVAL_QUEUED: S.EVALUATING},
     "eval_lose": {S.EVALUATING: S.NOT_PROMOTED},
+    "eval_lose_hold": {S.EVALUATING: S.RESULT_HELD},
+    "result_release": {S.RESULT_HELD: S.NOT_PROMOTED},
+    # a held result that goes to review becomes a held winner, reviewed like any other
+    "result_to_review": {S.RESULT_HELD: S.IN_REVIEW},
     "eval_win": {S.EVALUATING: S.READY_FOR_PROMOTION},
     "eval_win_flagged": {S.EVALUATING: S.IN_REVIEW},
     "eval_win_reproduce": {S.EVALUATING: S.REPRODUCE_QUEUED},
@@ -105,6 +113,7 @@ TRANSITIONS: dict[str, dict[S, S]] = {
         S.EVAL_QUEUED: S.EVAL_QUEUED,
         S.EVALUATING: S.EVAL_QUEUED,
         **{s: S.EVAL_QUEUED for s in AWAITING_PROMOTION},
+        S.RESULT_HELD: S.EVAL_QUEUED,
     },
     "operator_failure": {s: S.OPERATOR_FAILED for s in ACTIVE},
     "withdraw": {

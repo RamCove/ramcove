@@ -140,6 +140,7 @@ const EVALUATING = [
   "reproduce_queued",
   "reproducing",
   "in_review",
+  "result_held",
   "ready_for_promotion",
 ];
 const REJECTED = [

@@ -180,7 +180,12 @@ export function StatePill({ state, label }: { state: string; label?: string }) {
         ? "danger"
         : ["operator_failed", "withdrawn"].includes(state)
           ? "warn"
-          : ["in_review", "ready_for_promotion", "reproduce_queued"].includes(
+          : [
+                "in_review",
+                "result_held",
+                "ready_for_promotion",
+                "reproduce_queued",
+              ].includes(
                 state,
               )
             ? "info"

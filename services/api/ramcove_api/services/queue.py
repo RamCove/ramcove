@@ -699,6 +699,29 @@ def _criteria_for(flags: list[str]) -> set[str]:
     return {by_flag.get(f, f) for f in flags}
 
 
+def _lose_event(ctx: AppContext) -> str:
+    """A finished result that did not win is final at once, or held first when a hold is configured."""
+    return "eval_lose_hold" if ctx.settings.result_hold_s > 0 else "eval_lose"
+
+
+def release_held_results(ctx: AppContext) -> int:
+    """Make final every held result whose hold has passed, with the score and outcome it was held with."""
+    cutoff = now() - timedelta(seconds=ctx.settings.result_hold_s)
+    with tx(ctx.engine) as conn:
+        due = (
+            conn.execute(
+                select(submissions.c.id).where(
+                    submissions.c.state == S.RESULT_HELD.value, submissions.c.updated_at < cutoff
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for sub_id in due:
+            transition(conn, ctx, sub_id, "result_release")
+    return len(due)
+
+
 def _lose(conn: Connection, ctx: AppContext, sub, event: str, code: str, summary: str, **values) -> None:
     transition(
         conn,
@@ -766,7 +789,7 @@ def _complete_evaluation(
             conn,
             ctx,
             sub,
-            "eval_lose",
+            _lose_event(ctx),
             code,
             result.get("summary") or "did not clear the rule",
             bound_gain_ppm=gain,
@@ -785,7 +808,7 @@ def _complete_evaluation(
                 conn,
                 ctx,
                 sub,
-                "eval_lose",
+                _lose_event(ctx),
                 "champion_changed",
                 f"A new champion (version {champ.version}) was crowned first. Over it the gain is "
                 f"{gain / 1e4:.1f}%, which does not exceed the {profile.replacement.delta_ppm / 1e4:.0f}% margin.",

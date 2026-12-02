@@ -20,7 +20,7 @@ from ..store.schema import (
 )
 from . import banks
 from .context import WORKER_HEARTBEAT_FRESH_S, AppContext
-from .queue import expire_leases
+from .queue import expire_leases, release_held_results
 from .settlement import settle
 from .weight_documents import ensure_weight_document
 
@@ -114,6 +114,7 @@ def tick(ctx: AppContext, produce_block: bool = True) -> dict:
             if ensure_weight_document(conn, ctx, pid) is not None:
                 out["weight_documents"] = out.get("weight_documents", 0) + 1
     out["auto_reviewed"] = auto_review(ctx)
+    out["results_released"] = release_held_results(ctx)
     return out
 
 

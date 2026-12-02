@@ -88,6 +88,7 @@ STAGE_LABEL = {
     "reproduce_queued": "Won, waiting for a second evaluation group to reproduce it",
     "reproducing": "Reproduction by a second evaluation group running",
     "in_review": "Finalizing",
+    "result_held": "Finalizing",
     "ready_for_promotion": "Cleared, waiting in admission order",
     "promoted": "Champion",
     "not_promoted": "Did not replace the champion",
@@ -100,8 +101,10 @@ STAGE_LABEL = {
 }
 
 
-# A winner's provisional gain is not published while it is held for review, nor if that review rejects it.
-GAIN_HELD_STATES = {"in_review", "review_rejected"}
+# A held result is not public yet: no gain, outcome, readings or report body while it waits. A
+# winner's provisional gain stays unpublished if its review rejects it.
+GAIN_HELD_STATES = {"in_review", "result_held", "review_rejected"}
+HELD_STATES = {"in_review", "result_held"}
 
 
 def encode_cursor(values: list[Any]) -> str:
@@ -489,7 +492,9 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
             "bound_gain_ppm": None if r.state in GAIN_HELD_STATES else r.bound_gain_ppm,
             "margin_ppm": profile.replacement.delta_ppm,
             "clear_win_ppm": profile.replacement.clear_win_ppm,
-            "outcome": {"code": r.outcome_code, "summary": r.outcome_summary},
+            "outcome": {"code": None, "summary": None}
+            if r.state in HELD_STATES
+            else {"code": r.outcome_code, "summary": r.outcome_summary},
             "method": art.manifest.get("method") if art else None,
             "mechanism": art.manifest.get("mechanism") if art else None,
             "trusted_fixture": art.trusted_fixture if art else None,
@@ -530,7 +535,7 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
                     "beacon_round": c.beacon_round,
                     "beacon_simulated": c.beacon_simulated,
                     "void_reason": c.void_reason,
-                    "challenger_milli_rps": c.challenger_milli_rps,
+                    "challenger_milli_rps": None if r.state in GAIN_HELD_STATES else c.challenger_milli_rps,
                     "champion_milli_rps": c.champion_milli_rps,
                 }
                 for c in cmps
@@ -565,7 +570,11 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
                     "kind": p.kind,
                     "hash": p.hash,
                     "simulated": p.simulated,
-                    "body": p.public_body if (privileged or p.kind != "screen") else None,
+                    "body": None
+                    if (p.kind != "screen" and r.state in GAIN_HELD_STATES)
+                    else p.public_body
+                    if (privileged or p.kind != "screen")
+                    else None,
                     "created_at": p.created_at,
                 }
                 for p in reps
@@ -593,10 +602,12 @@ def my_submissions(ctx: AppContext, hotkey: str) -> dict:
                     "created_at": r.created_at,
                     "updated_at": r.updated_at,
                     "admission_key": [r.admission_block, r.admission_index] if r.admission_block else None,
-                    "outcome": {"code": r.outcome_code, "summary": r.outcome_summary},
+                    "outcome": {"code": None, "summary": None}
+                    if r.state in HELD_STATES
+                    else {"code": r.outcome_code, "summary": r.outcome_summary},
                     "support_ref": r.support_ref,
-                    "first_gain_ppm": r.first_gain_ppm,
-                    "bound_gain_ppm": r.bound_gain_ppm,
+                    "first_gain_ppm": None if r.state in GAIN_HELD_STATES else r.first_gain_ppm,
+                    "bound_gain_ppm": None if r.state in GAIN_HELD_STATES else r.bound_gain_ppm,
                 }
                 for r in rows
             ],
@@ -903,7 +914,7 @@ def workflow(profile) -> list[dict]:
             ),
             "when": "In admission order",
             "gpu_centi": env.recalibration_on_promotion,
-            "states": ["in_review", "ready_for_promotion", "promoted"],
+            "states": ["in_review", "result_held", "ready_for_promotion", "promoted"],
         },
     ]
 
@@ -1091,11 +1102,11 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                         if job.status == "leased"
                         else None,
                     },
-                    "first_gain_ppm": r.first_gain_ppm,
-                    "bound_gain_ppm": r.bound_gain_ppm,
+                    "first_gain_ppm": None if r.state in GAIN_HELD_STATES else r.first_gain_ppm,
+                    "bound_gain_ppm": None if r.state in GAIN_HELD_STATES else r.bound_gain_ppm,
                     "run_time": run_summary(runs.get(r.id, [])),
                     "outcome": None
-                    if not r.outcome_code
+                    if not r.outcome_code or r.state in HELD_STATES
                     else {"code": r.outcome_code, "summary": r.outcome_summary},
                     "created_at": r.created_at,
                     "updated_at": r.updated_at,
@@ -1129,7 +1140,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             group = dashboard_group(r.state)
             if group in ("promoted", "rejected"):
                 m[group] += 1
-            if r.bound_gain_ppm is not None:
+            if r.bound_gain_ppm is not None and r.state not in GAIN_HELD_STATES:
                 best = m["best_bound_gain_ppm"]
                 m["best_bound_gain_ppm"] = r.bound_gain_ppm if best is None else max(best, r.bound_gain_ppm)
         champ_hotkey = champ.author_hotkey if champ else None
