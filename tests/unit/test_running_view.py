@@ -133,3 +133,14 @@ def test_every_stage_reads_before_its_first_report(profile, stage):
     v = view(profile, stage, None)
     assert v["step"] == 1 and v["now"] and v["remaining_s"] > 0
     assert v["finish_at"] > T0
+
+
+def test_a_calibration_that_reuses_the_champions_answers_asks_only_the_screening_questions(profile):
+    p = {"step": "short_request", "rate_milli_rps": 788}
+    full = view(profile, "calibration", p, event_min=0, now_min=1)
+    reused = view(profile, "calibration", {**p, "answers_reused": 1}, event_min=0, now_min=1)
+    offline = profile.question_bank.offline_long + profile.question_bank.offline_general
+    assert full["remaining_s"] - reused["remaining_s"] == pytest.approx(offline * SECONDS_PER_QUESTION, abs=1)
+    assert [s["name"] for s in reused["plan"]] == [s["name"] for s in full["plan"]]
+    assert "reused from its own evaluation" in reused["plan"][3]["what"]
+    assert "reused" not in full["plan"][3]["what"]

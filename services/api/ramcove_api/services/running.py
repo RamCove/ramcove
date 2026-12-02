@@ -213,7 +213,9 @@ def remaining_s(
     winner_s = SEARCH_RUN_S + CTL_RUN_S + LIVE_RUN_S + SOAK_RUN_S
     if stage == "calibration":
         # the typical length of each step in the plan, in order
-        lengths = [CAPACITY_STEP_S, CAPACITY_STEP_S, CTL_RUN_S, (screening + offline) * SECONDS_PER_QUESTION]
+        # a new champion's answers to the offline questions are reused from its own evaluation
+        asked = screening if p.get("answers_reused") else screening + offline
+        lengths = [CAPACITY_STEP_S, CAPACITY_STEP_S, CTL_RUN_S, asked * SECONDS_PER_QUESTION]
         rest = 0.0  # what is left of the current step after the current activity
         if step in ("champion_score", "champion_tight_score"):
             run = p.get("run")
@@ -277,6 +279,18 @@ def running_view(
     """Everything the dashboard shows for one running job. ``started_at`` is when the worker leased it."""
     p = progress or {}
     plan = PLANS.get(stage) or [{"key": stage, "name": stage.replace("_", " ").capitalize(), "what": ""}]
+    if stage == "calibration" and p.get("answers_reused"):
+        screening, offline = _questions(profile)
+        plan = [
+            {
+                **s,
+                "what": f"Its answers to this period's {offline:,} questions are reused from its own evaluation "
+                f"on this GPU; only the {screening} screening questions are asked.",
+            }
+            if s["key"] == "champion_answers"
+            else s
+            for s in plan
+        ]
     i = min(step_index(stage, p), len(plan) - 1)
     event_at = progress_at or started_at
     since_event = max(0.0, (now - event_at).total_seconds())
