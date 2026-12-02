@@ -247,30 +247,28 @@ export default async function DocsPage() {
           <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
             <ol className="list-decimal space-y-2 pl-5 text-[13px] leading-relaxed text-muted">
               <li>
-                Download the current champion&apos;s code with{" "}
-                <Mono>champion-code</Mono>: only its patches, a few kilobytes.
-                Apply them to the engine at the commit shown in the rules and
-                build your change on top, inside the allowed paths shown in the{" "}
+                Start a folder with <Mono>new</Mono>: it holds the current
+                champion&apos;s version of each engine file you name, laid out
+                by its path (<Mono>vllm/v1/core/…</Mono>). Change files only
+                inside the allowed paths shown in the{" "}
                 <Link
                   href="/docs/rules"
                   className="text-accent hover:underline"
                 >
                   rules
                 </Link>
-                . While version 0 holds the crown there are no patches: the
-                champion is the unmodified engine.
+                , and describe the change in <Mono>ramcove.json</Mono>. While
+                version 0 holds the crown the champion is the unmodified engine.
               </li>
               <li>
-                <Mono>pack</Mono> turns your patch and manifest into a
-                reproducible artifact.
+                <Mono>submit</Mono> with the folder does the rest: it diffs your
+                files against the engine at the pinned commit, writes the
+                manifest, packs and signs the artifact, and runs the free
+                checks, which never cost anything and never execute your code.{" "}
+                <Mono>--dry-run</Mono> stops before anything is sent.
               </li>
               <li>
-                <Mono>preflight</Mono> runs the free checks. They never cost
-                anything and never execute your code.
-              </li>
-              <li>
-                <Mono>submit</Mono> runs the free checks and joins the queue, free
-                of charge. Joining needs a hotkey registered on the subnet. If
+                Then it joins the queue, free of charge. Joining needs a hotkey registered on the subnet. If
                 the queue is full you join the free waiting list and are invited
                 when capacity frees. There is no daily limit; you may have one
                 active submission per hotkey, and one per lineage name.
@@ -292,24 +290,22 @@ export default async function DocsPage() {
               </li>
             </ol>
             <pre className="overflow-x-auto rounded-[var(--radius-sm)] border border-line bg-surface-2 p-4 font-mono text-[12px] leading-relaxed text-muted">
-              {`# the champion's code: its patches, checked against their hashes
-uv run ramcove-miner champion-code --out champion/
+              {`# a folder with the champion's version of the files you will change
+uv run ramcove-miner new my-change --file vllm/v1/core/block_pool.py
 
-# build a reproducible artifact from your patch
-uv run ramcove-miner pack --patch patch.diff --manifest manifest.json
-
-# the free checks: your code is not run
-uv run ramcove-miner preflight --artifact artifact.tar.gz \\
+# edit my-change/vllm/..., describe it in my-change/ramcove.json, then
+# diff, pack, sign, free checks and join the queue (free; needs a registered hotkey)
+uv run ramcove-miner submit my-change \\
   --wallet my_wallet --hotkey my_hotkey
 
-# free checks, then join the queue (free; needs a registered hotkey)
-uv run ramcove-miner submit --artifact artifact.tar.gz \\
+# the same, but stop before anything is sent
+uv run ramcove-miner submit my-change --dry-run \\
   --wallet my_wallet --hotkey my_hotkey
 
-# follow a submission
-uv run ramcove-miner status --submission sub_...
+# your submissions and where each one is
+uv run ramcove-miner status --wallet my_wallet --hotkey my_hotkey
 
-# withdraw one, free, to send a changed artifact instead
+# withdraw one, free, to send a changed folder instead
 uv run ramcove-miner withdraw --submission sub_... \\
   --wallet my_wallet --hotkey my_hotkey`}
             </pre>

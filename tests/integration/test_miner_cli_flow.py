@@ -137,3 +137,57 @@ def test_the_tool_signs_with_a_wallet_hotkey(tmp_path, monkeypatch, capsys):
     # no signer at all is a clear error, not a crash
     assert miner_cli.main(["preflight", "--artifact", out]) == 1
     assert "--wallet" in capsys.readouterr().err
+
+
+def test_a_folder_is_submitted_in_one_command(tmp_path, monkeypatch, capsys):
+    from ramcove_miner import folder as folders
+
+    from tests.unit.test_miner_wallet import write_hotkey
+
+    ctx = make_ctx(tmp_path)
+    app = create_app(ctx)
+    monkeypatch.setattr(miner_cli, "_api", lambda base: TestClient(app))
+    original = "# vLLM block pool\nimport weakref\n\n\nPOOL = 1\n"
+    monkeypatch.setattr(
+        folders,
+        "fetch_original",
+        lambda repo, commit, path: original if path.endswith("block_pool.py") else None,
+    )
+    kp = write_hotkey(tmp_path / "wallets", "funfun", "hk_0")
+    with tx(ctx.engine) as conn:
+        ctx.chain(conn).store.register(ctx.settings.netuid, kp.ss58_address)
+    signer = ["--wallet", "funfun", "--hotkey", "hk_0", "--wallet-path", str(tmp_path / "wallets")]
+    work = tmp_path / "submissions" / "bigger-pool"
+
+    assert miner_cli.main(["new", str(work), "--file", "vllm/v1/core/block_pool.py"]) == 0
+    assert (work / "vllm/v1/core/block_pool.py").read_text() == original
+    # the placeholder description is refused before anything is sent
+    capsys.readouterr()
+    assert miner_cli.main(["submit", str(work), *signer]) == 1
+    assert "write what your change does" in capsys.readouterr().err
+
+    (work / "vllm/v1/core/block_pool.py").write_text(original.replace("POOL = 1", "POOL = 2"))
+    meta = json.loads((work / "ramcove.json").read_text())
+    (work / "ramcove.json").write_text(
+        json.dumps({**meta, "method": "A larger block pool for long contexts."})
+    )
+    assert miner_cli.main(["submit", str(work), "--dry-run", *signer]) == 0
+    assert "free checks (local, nothing sent): passed" in capsys.readouterr().out
+
+    assert miner_cli.main(["submit", str(work), *signer]) == 0
+    out = capsys.readouterr().out
+    assert "1 file(s) changed" in out and "free checks: passed" in out, out
+    sub_id = re.search(r"submission (sub_\w+)", out).group(1)
+    artifact = work.parent / "bigger-pool.tar.gz"
+    assert artifact.exists()
+    import io
+    import tarfile
+
+    with tarfile.open(fileobj=io.BytesIO(artifact.read_bytes()), mode="r:gz") as tf:
+        manifest = json.loads(tf.extractfile("manifest.json").read())
+        patch = tf.extractfile("patch.diff").read().decode()
+    assert manifest["hotkey"] == kp.ss58_address and manifest["lineage"] == "bigger-pool"
+    assert "-POOL = 1" in patch and "+POOL = 2" in patch
+
+    assert miner_cli.main(["status", *signer]) == 0
+    assert sub_id in capsys.readouterr().out

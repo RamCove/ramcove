@@ -1,8 +1,17 @@
 """RamCove miner command line.
 
+The short way: keep your change as a folder of engine files and submit the folder.
+
+    ramcove-miner new my-change --file vllm/v1/core/block_pool.py   # the champion's files, to edit
+    #   edit my-change/vllm/..., and describe the change in my-change/ramcove.json
+    ramcove-miner submit my-change --wallet my_wallet --hotkey my_hotkey   # diff, pack, sign, free checks, queue
+    ramcove-miner status --wallet my_wallet --hotkey my_hotkey            # your submissions
+
+The parts, for an artifact you build yourself:
+
     ramcove-miner pack     --patch patch.diff --manifest manifest.json --out artifact.tar.gz
     ramcove-miner preflight --artifact artifact.tar.gz --wallet my_wallet --hotkey my_hotkey
-    ramcove-miner submit   --artifact artifact.tar.gz --wallet my_wallet --hotkey my_hotkey  # then the queue
+    ramcove-miner submit   artifact.tar.gz --wallet my_wallet --hotkey my_hotkey
     ramcove-miner status   --submission sub_...
     ramcove-miner withdraw --submission sub_... --wallet my_wallet --hotkey my_hotkey --reason "..."
     ramcove-miner champion-code --out champion/             # the champion's patches, to build on
@@ -24,6 +33,7 @@ from pathlib import Path
 import httpx
 from substrateinterface import Keypair
 
+from . import folder as folders
 from .artifact import pack, sign_artifact
 from .wallet import WalletError, load_hotkey
 
@@ -103,13 +113,78 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     return 0 if r["ok"] else 2
 
 
+def _champion_patches(client: httpx.Client) -> tuple[dict, list[str]]:
+    """The champion's stack: the pinned engine and its patches in order, each checked against its hash."""
+    b = _check(client.get("/v1/champion-code"))
+    patches = []
+    for c in b["patches"]:
+        r = client.get(c["download"])
+        if r.status_code != 200 or hashlib.sha256(r.content).hexdigest() != c["artifact_sha256"]:
+            raise CliError(f"champion version {c['version']} could not be downloaded and checked")
+        patches.append(patch_from_artifact(r.content))
+    return b, patches
+
+
+def cmd_new(args: argparse.Namespace) -> int:
+    folder = Path(args.folder)
+    with _api(args.api) as client:
+        b, patches = _champion_patches(client)
+    try:
+        files = folders.start_folder(folder, args.file or [], b["engine"], patches)
+    except folders.FolderError as e:
+        raise CliError(str(e)) from None
+    e = b["engine"]
+    print(
+        f"made {folder}/ for champion v{b['current_champion_version']} ({e['repo']} {e.get('tag', '')} at {e['commit'][:8]})"
+    )
+    for f in files:
+        print(f"  {folder}/{f}")
+    print(f"next: edit the files, describe the change in {folder}/{folders.META_FILE}, then")
+    print(f"      ramcove-miner submit {folder} --wallet <wallet> --hotkey <hotkey>")
+    print(f"allowed paths: {', '.join(e['allowed_paths'])}")
+    return 0
+
+
+def _folder_artifact(client: httpx.Client, folder: Path, kp: Keypair, profile: dict, out: Path) -> bytes:
+    b, patches = _champion_patches(client)
+    try:
+        folders.require_champion_files(folder, patches)
+        meta = folders.read_meta(folder)
+        patch, changed = folders.build_patch(folder, b["engine"])
+    except folders.FolderError as e:
+        raise CliError(str(e)) from None
+    manifest = folders.manifest(meta, folder, kp.ss58_address, profile, b["current_champion_version"])
+    data = pack(manifest, patch)
+    out.write_bytes(data)
+    print(f"built {out} from {folder}/: {len(changed)} file(s) changed against the engine")
+    for p in changed:
+        print(f"  {p}")
+    return data
+
+
 def cmd_submit(args: argparse.Namespace) -> int:
-    data = Path(args.artifact).read_bytes()
+    target = Path(args.target or args.artifact or "")
+    if not str(target) or not target.exists():
+        raise CliError("give the folder (or artifact) to submit, e.g. ramcove-miner submit my-change ...")
     with _api(args.api) as client:
         meta = _check(client.get("/v1/meta"))
         kp = _keypair(args, meta)
-        _session(client, kp, meta["network"])
         profile = _check(client.get("/v1/profile"))["profile"]
+        if target.is_dir():
+            out = target.parent / f"{target.name}.tar.gz"
+            data = _folder_artifact(client, target, kp, profile, out)
+        else:
+            data = target.read_bytes()
+        if args.dry_run:
+            from ramcove_protocol.preflight import run_preflight
+            from ramcove_protocol.rules import ProfileVersion
+
+            res = run_preflight(data, ProfileVersion.model_validate(profile), set(), signature_ok=None)
+            print("free checks (local, nothing sent):", "passed" if res.ok else "failed")
+            for e in res.errors:
+                print(f"  - {e['code']}: {e['message']}")
+            return 0 if res.ok else 2
+        _session(client, kp, meta["network"])
         sig = sign_artifact(kp, data, meta["network"], profile["profile_id"], profile["version"])
         pre = _check(
             client.post(
@@ -143,6 +218,18 @@ def cmd_status(args: argparse.Namespace) -> int:
         meta = _check(client.get("/v1/meta"))
         if args.key_uri or args.wallet:
             _session(client, _keypair(args, meta), meta["network"])
+        if not args.submission:
+            if not (args.key_uri or args.wallet):
+                raise CliError(
+                    "give --submission sub_..., or your --wallet and --hotkey to list your submissions"
+                )
+            items = _check(client.get("/v1/miner/submissions"))["items"]
+            if not items:
+                print("no submissions from this hotkey yet")
+            for it in items:
+                outcome = (it.get("outcome") or {}).get("summary") or ""
+                print(f"{it['submission_id']}  {it['state_label']:<32} {it['lineage']}  {outcome}")
+            return 0
         r = _check(client.get(f"/v1/submissions/{args.submission}"))
     print(f"{r['submission_id']}  {r['state_label']}")
     if r.get("outcome", {}).get("summary"):
@@ -229,13 +316,22 @@ def main(argv: list[str] | None = None) -> int:
     _add_signer(sp)
     sp.set_defaults(fn=cmd_preflight)
 
-    sp = sub.add_parser("submit", help="free checks, then join the queue (free)")
-    sp.add_argument("--artifact", required=True)
+    sp = sub.add_parser("new", help="start a submission folder with the champion's files to edit")
+    sp.add_argument("folder")
+    sp.add_argument("--file", action="append", help="an engine file to copy in for editing (repeatable)")
+    sp.set_defaults(fn=cmd_new)
+
+    sp = sub.add_parser("submit", help="a folder or artifact: free checks, then join the queue (free)")
+    sp.add_argument("target", nargs="?", help="your submission folder (or a built artifact .tar.gz)")
+    sp.add_argument("--artifact", help="a built artifact (same as giving it as the target)")
+    sp.add_argument(
+        "--dry-run", action="store_true", help="build and run the free checks locally; send nothing"
+    )
     _add_signer(sp)
     sp.set_defaults(fn=cmd_submit)
 
-    sp = sub.add_parser("status", help="show a submission")
-    sp.add_argument("--submission", required=True)
+    sp = sub.add_parser("status", help="show a submission, or list yours")
+    sp.add_argument("--submission")
     _add_signer(sp)
     sp.set_defaults(fn=cmd_status)
 
