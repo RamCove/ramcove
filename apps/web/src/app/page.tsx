@@ -14,7 +14,7 @@ import {
 import { isPreview } from "@/lib/preview";
 import { apiGetOrNull, snapshotTakenAt } from "@/lib/server-api";
 import { centiHours, gain, rps, usd } from "@/lib/format";
-import { chainLabel, type ChainLabel, type RunMeta } from "@/lib/run-mode";
+import { chainLabel } from "@/lib/run-mode";
 import { WHITEPAPER_PDF } from "@/lib/site";
 import clsx from "clsx";
 import Link from "next/link";
@@ -86,10 +86,9 @@ type Profile = {
 const CONTAINER = "mx-auto w-full max-w-[1200px] px-5 sm:px-8";
 
 export default async function HomePage() {
-  const [data, profile, meta] = await Promise.all([
+  const [data, profile] = await Promise.all([
     apiGetOrNull<Overview>("/v1/overview"),
     apiGetOrNull<Profile>("/v1/profile"),
-    apiGetOrNull<RunMeta>("/v1/meta"),
   ]);
   if (!data) {
     return (
@@ -128,10 +127,6 @@ export default async function HomePage() {
       <Principles margin={margin} clearWin={clearWin} />
       <LiveBoard data={data} />
       <Audiences />
-      <WhatIsReal
-        realGpu={(data?.gpu?.real ?? 0) > 0}
-        chain={chainLabel(meta?.network, meta?.netuid)}
-      />
       <Closing />
     </div>
   );
@@ -370,7 +365,7 @@ function ChampionPanel({ data }: { data: Overview }) {
         <span className="font-mono text-[11px] text-faint">
           {data.chain ? (
             <>
-              {chainLabel(data.chain.network).short} · block{" "}
+              {chainLabel(data.chain.network).dev ? "dev chain · " : ""}block{" "}
               {data.chain.finalized_number}
             </>
           ) : (
@@ -586,11 +581,6 @@ function Principles({
       body: "The challenger that beats King #1 becomes the new King #1, every king moves down one place, and King #5 leaves the queue. Each king below King #1 earns 20% of the miner allocation, and King #1 earns the rest: alone it earns 100%, with five kings 20% each.",
       detail: "king of the hill",
     },
-    {
-      title: "Everything is on the record",
-      body: "Decisions land in an append-only, hash-chained audit log. No route lets the operator edit a score or hand the crown to a chosen miner; the one exception, rolling a broken champion back to its predecessor, is published like any other decision.",
-      detail: "sha-256 chain · verifiable",
-    },
   ];
   return (
     <Section
@@ -603,7 +593,7 @@ function Principles({
         </>
       }
     >
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid gap-5 md:grid-cols-3">
         {items.map((it, i) => (
           <article
             key={it.title}
@@ -757,18 +747,13 @@ function LiveBoard({ data }: { data: Overview }) {
                     "Rule hash",
                     <Mono key="r">{data.profile.rule_hash.slice(0, 16)}…</Mono>,
                   ],
-                  [
-                    "Deployment mode",
-                    data.profile.deployment_mode ?? data.profile.bootstrap_mode,
-                  ],
                   ["Submission fee", "None: submitting is free"],
                 ]}
               />
             </div>
             <p className="mt-6 text-[13px] leading-relaxed text-muted">
-              Weight plans are published as proposals in simulation mode and set
-              through commit-reveal in network mode. The kings receive the miner
-              allocation only, never operator or validator emissions.
+              The kings receive the miner allocation only, never operator or
+              validator emissions.
             </p>
           </div>
         </div>
@@ -779,7 +764,7 @@ function LiveBoard({ data }: { data: Overview }) {
         >
           <p className="eyebrow">Evaluation queue</p>
           <p className="mt-1.5 text-[16px] font-semibold text-text">
-            Never longer than {days} days of work
+            Up to {days} days of GPU work can be booked
           </p>
           <div className="mt-6">
             <div className="flex items-baseline justify-between">
@@ -801,9 +786,10 @@ function LiveBoard({ data }: { data: Overview }) {
               />
             </div>
             <p className="mt-2 text-[13px] text-muted">
-              of GPU work waiting · the workers can handle{" "}
+              of GPU work booked · the workers can do{" "}
               {centiHours(capacity.capacity_centi_gpu_hours)} in the next {days}{" "}
-              days
+              days. When that is full, new submissions wait on the free waiting
+              list.
             </p>
           </div>
           <dl className="mt-6 grid grid-cols-3 gap-4 border-t border-line pt-5">
@@ -858,29 +844,19 @@ function Audiences() {
       href: "/docs#miners",
       cta: "Read the miner guide",
     },
-    {
-      who: "For validators",
-      title: "Set weights from signed results.",
-      points: [
-        "Run ramcove-validator on a CPU machine; no H100 needed",
-        "It checks the operator's signed weight result against the pinned key and the chain",
-        "It fails closed: without a valid result it submits nothing",
-      ],
-      href: "/docs#validators",
-      cta: "Read the validator guide",
-    },
   ];
   return (
     <Section
       index="05"
-      label="Who it is for"
+      label="For miners"
       title={
         <>
-          Two roles, <span className="display-accent">one scoreboard.</span>
+          One command line,{" "}
+          <span className="display-accent">one scoreboard.</span>
         </>
       }
     >
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-5">
         {cards.map((c, i) => (
           <article
             key={c.who}
@@ -926,117 +902,6 @@ function Audiences() {
         ))}
       </div>
     </Section>
-  );
-}
-
-function WhatIsReal({
-  realGpu = false,
-  chain,
-}: {
-  realGpu?: boolean;
-  chain: ChainLabel;
-}) {
-  const working = [
-    "Competition rules, queue order and the promotion barrier",
-    "Free admission, the signed admission record and the audit chain",
-    "Race-safe accounting on PostgreSQL",
-    chain.dev
-      ? "Reading finalized Bittensor blocks"
-      : `Hotkey registration and finalized blocks, read from ${chain.long}`,
-    ...(realGpu
-      ? [
-          "GPU evaluation on an H100: vLLM in a container per submission (interim isolation, not yet the VM boundary)",
-        ]
-      : []),
-  ];
-  const simulated = !chain.dev
-    ? [
-        "Test seeds: the dev beacon here; network mode reads drand",
-        "Weights: published as a proposal until validators set them on chain",
-        "Thresholds are provisional until calibrated on the profile's hardware",
-      ]
-    : realGpu
-      ? [
-          "Chain and beacon: the dev chain here; network mode reads the chain",
-          "Thresholds are provisional until calibrated on the profile's hardware",
-        ]
-      : [
-          "GPU workers: the simulated provider here; network mode runs H100 VMs",
-          "Chain and beacon: the dev chain here; network mode reads the chain",
-          "Workers evaluate the trusted repository fixtures in simulation mode",
-          "Thresholds are provisional until calibrated on the profile's hardware",
-        ];
-  return (
-    <Section
-      index="06"
-      label="Status"
-      title={
-        <>
-          {!chain.dev
-            ? `${realGpu ? "An H100 evaluates" : "Running"} on ${chain.long},`
-            : realGpu
-              ? "An H100 evaluates; the chain is the dev chain,"
-              : "Running in simulation mode,"}{" "}
-          <span className="display-accent">every number labelled.</span>
-        </>
-      }
-      band
-      aside={
-        <Link href="/status" className="link text-[15px]">
-          Service status →
-        </Link>
-      }
-    >
-      <div className="grid gap-5 md:grid-cols-2">
-        <StatusList title="Running now" tone="ok" items={working} />
-        <StatusList
-          title={
-            realGpu
-              ? "Still simulated"
-              : "Simulation mode, and what network mode runs"
-          }
-          tone="sim"
-          items={simulated}
-        />
-      </div>
-    </Section>
-  );
-}
-
-function StatusList({
-  title,
-  tone,
-  items,
-}: {
-  title: string;
-  tone: "ok" | "sim";
-  items: string[];
-}) {
-  return (
-    <div className="rounded-[var(--radius-card)] border border-line bg-bg p-8">
-      <Pill tone={tone} dot>
-        {title}
-      </Pill>
-      <ul className="mt-6 divide-y divide-line">
-        {items.map((t) => (
-          <li
-            key={t}
-            className="flex gap-3 py-3.5 text-[15px] leading-relaxed text-text"
-          >
-            <span
-              aria-hidden
-              className={clsx(
-                "font-mono text-[13px]",
-                tone === "ok" ? "text-ok" : "text-sim",
-              )}
-            >
-              {tone === "ok" ? "✓" : "○"}
-            </span>
-            {t}
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }
 

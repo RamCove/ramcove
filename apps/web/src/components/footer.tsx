@@ -88,7 +88,7 @@ export function SiteFooter({
       <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-6 sm:px-8">
         <p className="max-w-3xl text-[12.5px] leading-relaxed text-faint">
           {onChain
-            ? `This site shows the RamCove subnet live on ${chain.long}${h100 ? ": submissions are evaluated on an H100 worker" : ""}.`
+            ? `This site shows the RamCove subnet live${h100 ? ": submissions are evaluated on H100 workers" : ""}.`
             : h100
               ? "This site shows the RamCove subnet live: submissions are evaluated on an H100 worker, and the chain and the randomness beacon run as the RamCove dev chain."
               : "This site shows the RamCove subnet running in simulation mode: the chain, the beacon and the GPU workers are simulated, and every number they produce is labelled."}

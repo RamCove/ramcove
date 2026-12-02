@@ -145,22 +145,19 @@ def run_summary(runs: list[tuple[str, dict]]) -> dict | None:
     }
 
 
-CHAIN_NAMES = {"test": "the Bittensor test network", "finney": "Bittensor mainnet"}
-
-
 def run_mode_notice(
     simulated_chain: bool, gpu: dict, network: str = "ramcove-devchain", netuid: int = 0
 ) -> str:
-    """One sentence that says what runs where, from what is configured and enabled rather than a hand-kept
-    label: the chain from the network the API reads, the GPU side from the enabled workers."""
+    """One sentence that says what runs, from what is configured and enabled rather than a hand-kept label:
+    the GPU side from the enabled workers. On a real network it does not name the network."""
     if not simulated_chain:
-        where = f"subnet {netuid} of {CHAIN_NAMES.get(network, network)}"
+        # the public site does not name the network or the netuid: it reads the same on every network
         if gpu["real"] and not gpu["simulated"]:
             return (
-                f"Submissions are evaluated on H100 workers, and every score comes from that GPU. Hotkeys register "
-                f"on {where}, and miners sign with their own wallet hotkeys."
+                "Submissions are evaluated on H100 workers, and every score comes from that GPU. Miners register a "
+                "hotkey on the subnet and sign with their own wallet hotkeys."
             )
-        return f"Network mode: the services read {where}."
+        return "The services read the subnet's chain; miners sign with their own wallet hotkeys."
     if gpu["real"] and not gpu["simulated"]:
         return (
             "Submissions are evaluated on H100 workers, and every score comes from that GPU. The chain and the "

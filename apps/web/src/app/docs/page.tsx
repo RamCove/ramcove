@@ -159,12 +159,12 @@ export default async function DocsPage() {
       {!chain.dev ? (
         <Notice
           tone="info"
-          title={`${h100 ? "Evaluated on H100, on " : "Running on "}${chain.long}`}
+          title={h100 ? "Evaluated on H100" : "Running live"}
         >
           {h100
             ? "Every submission is evaluated on the operator's H100 PCIe worker, and the scores on this site come from that GPU. "
             : ""}
-          Hotkeys register on {chain.long}, and miners sign with their own
+          Miners register a hotkey on the subnet and sign with their own
           wallet hotkeys. Each evaluation&apos;s test seeds still come from the
           dev beacon, labelled where they appear.
         </Notice>
@@ -387,7 +387,7 @@ curl https://<operator host>:8788/v1/weights/signer`}
             </Link>
             ).{" "}
             {!chain.dev
-              ? `On ${chain.long} the weight result is published as a proposal for now; validators submit it once weight setting is switched on.`
+              ? "The weight result is published as a proposal for now; validators submit it once weight setting is switched on."
               : h100
                 ? "Validators set weights on the dev chain here."
                 : "The demo's workers use the simulated provider, and its validators set weights on the dev chain."}

@@ -17,9 +17,10 @@ def test_mixed_workers_keep_the_simulated_label():
     assert "H100 workers and simulated workers" in text and "labelled" in text
 
 
-def test_a_real_chain_names_the_network_and_the_subnet():
-    text = run_mode_notice(False, {"real": 1, "simulated": 0}, "test", 65000)
-    assert "subnet 65000 of the Bittensor test network" in text and "evaluated on H100 workers" in text
-    assert "dev chain" not in text
-    assert "Bittensor mainnet" in run_mode_notice(False, {"real": 1, "simulated": 0}, "finney", 65000)
-    assert run_mode_notice(False, {"real": 0, "simulated": 0}, "test", 65000).startswith("Network mode")
+def test_a_real_chain_is_described_without_naming_the_network():
+    for network, netuid in (("test", 65000), ("finney", 65000)):
+        text = run_mode_notice(False, {"real": 1, "simulated": 0}, network, netuid)
+        assert "evaluated on H100 workers" in text and "wallet hotkeys" in text
+        assert str(netuid) not in text and "test network" not in text and "mainnet" not in text
+        assert "dev chain" not in text
+    assert "wallet hotkeys" in run_mode_notice(False, {"real": 0, "simulated": 0}, "test", 65000)
