@@ -26,6 +26,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import sys
 import tarfile
 from pathlib import Path
@@ -37,7 +38,8 @@ from . import folder as folders
 from .artifact import pack, sign_artifact
 from .wallet import WalletError, load_hotkey
 
-DEFAULT_API = "http://127.0.0.1:8787"
+# the operator's API; set RAMCOVE_API once instead of passing --api to every command
+DEFAULT_API = os.environ.get("RAMCOVE_API", "http://127.0.0.1:8787")
 
 
 class CliError(SystemExit):

@@ -315,10 +315,10 @@ uv run ramcove-miner withdraw --submission sub_... \\
             <Mono>--wallet</Mono>, <Mono>--hotkey</Mono>, read from{" "}
             <Mono>~/.bittensor/wallets</Mono>); it never reads the coldkey. On
             the dev chain <Mono>--key-uri</Mono> also takes a development key.
-            It talks to the API given by <Mono>--api</Mono> (default{" "}
-            <Mono>http://127.0.0.1:8787</Mono>). Submissions go through the
-            command line, never the website; to try one end to end, run the
-            stack locally with <Mono>make dev</Mono>.
+            It talks to the operator&apos;s API: set <Mono>RAMCOVE_API</Mono>{" "}
+            once (or pass <Mono>--api</Mono>) to the address the operator
+            publishes for miners. Submissions go through the command line,
+            never the website.
           </p>
         </Card>
 

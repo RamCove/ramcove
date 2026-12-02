@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from .channel import PUBLIC_DENY, PUBLIC_METHODS, is_public
+from .channel import MINER_CHANNEL, PUBLIC_DENY, PUBLIC_METHODS, channel, is_public, miner_door_allows
 from .config import load_settings
 from .routes import demo, miner, public_routes, validator_routes, worker_routes
 from .services.context import AppContext, ArtifactStore, ServiceError
@@ -64,6 +64,16 @@ def create_app(ctx: AppContext | None = None) -> FastAPI:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         path = request.url.path
+        if channel(request) == MINER_CHANNEL and not miner_door_allows(request.method, path):
+            return JSONResponse(
+                {
+                    "error": {
+                        "code": "not_on_miner_door",
+                        "message": "The miner door serves the miner tool's routes only.",
+                    }
+                },
+                status_code=403,
+            )
         if is_public(request) and (request.method not in PUBLIC_METHODS or path.startswith(PUBLIC_DENY)):
             return JSONResponse(
                 {
