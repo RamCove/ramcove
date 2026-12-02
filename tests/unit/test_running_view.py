@@ -144,3 +144,9 @@ def test_a_calibration_that_reuses_the_champions_answers_asks_only_the_screening
     assert [s["name"] for s in reused["plan"]] == [s["name"] for s in full["plan"]]
     assert "reused from its own evaluation" in reused["plan"][3]["what"]
     assert "reused" not in full["plan"][3]["what"]
+
+
+def test_a_calibration_that_keeps_the_winning_score_says_so(profile):
+    p = {"step": "champion_tight_score", "run": 1, "rate_milli_rps": 315, "score_known": 1}
+    v = view(profile, "calibration", p, event_min=0, now_min=1)
+    assert states(v)[0] == "done" and "final" in v["plan"][0]["what"]

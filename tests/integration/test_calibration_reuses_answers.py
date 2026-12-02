@@ -90,11 +90,14 @@ def test_an_evaluation_keeps_its_own_answers_privately(ctx):
     assert public_bodies and all("candidate_answers" not in b for b in public_bodies)
 
 
-def test_the_new_champions_calibration_reuses_its_own_answers(ctx):
+def test_another_workers_calibration_of_the_new_champion_reuses_its_own_answers(ctx):
+    """The worker that judged the winner needs no calibration (test_winning_score_is_final); another worker
+    measures its baselines, and asks only the screening questions."""
     _, full = _evaluate_and_crown(ctx)
     own = full["candidate_answers"]
     p = profile(ctx)
-    payload = queue.lease_next(ctx, "w-op-1")
+    bring_workers_online(ctx, ("w-op-2",))
+    payload = queue.lease_next(ctx, "w-op-2")
     assert payload["stage"] == "calibration"
     assert payload["known_answers"] == {"bank_id": own["bank_id"], "offline": own["offline"]}
 
@@ -102,7 +105,7 @@ def test_the_new_champions_calibration_reuses_its_own_answers(ctx):
 
     def report(event: dict) -> None:
         seen.append(event)
-        queue.progress(ctx, "w-op-1", payload["job_id"], event)
+        queue.progress(ctx, "w-op-2", payload["job_id"], event)
         if event["step"] == "short_request":
             # step 4 now asks only the screening questions, and the time left says so
             row = next(r for r in public.dashboard(ctx)["running"] if r.get("kind") == "calibration")
@@ -115,9 +118,9 @@ def test_the_new_champions_calibration_reuses_its_own_answers(ctx):
     asked = [e for e in seen if e["step"] == "champion_answers"]
     screening = p.question_bank.screening_long + p.question_bank.screening_general
     assert asked and {e["total"] for e in asked} == {screening}  # 200, not 4,200
-    queue.complete(ctx, "w-op-1", payload["job_id"], json.loads(json.dumps(result, default=list)))
+    queue.complete(ctx, "w-op-2", payload["job_id"], json.loads(json.dumps(result, default=list)))
     with tx(ctx.engine) as conn:
-        cal = conn.execute(select(workers.c.readiness).where(workers.c.id == "w-op-1")).scalar()[
+        cal = conn.execute(select(workers.c.readiness).where(workers.c.id == "w-op-2")).scalar()[
             "calibration"
         ]
     assert cal["answers"]["offline"] == own["offline"]
@@ -136,7 +139,8 @@ def test_answers_from_another_bank_are_not_reused(ctx):
             "candidate_answers": {**job.result["candidate_answers"], "bank_id": "older-bank"},
         }
         conn.execute(update(jobs).where(jobs.c.id == job.id).values(result=moved))
-    payload = queue.lease_next(ctx, "w-op-1")
+    bring_workers_online(ctx, ("w-op-2",))
+    payload = queue.lease_next(ctx, "w-op-2")
     assert payload["stage"] == "calibration" and "known_answers" not in payload
     result = execute(payload, provider(), profile(ctx), lambda sha: artifact_bytes(ctx, sha))
     assert result["answers_reused"] is False and result["answers"]["offline"]

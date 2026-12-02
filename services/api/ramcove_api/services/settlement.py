@@ -100,6 +100,84 @@ def settle(conn: Connection, ctx: AppContext, profile_id: str) -> list[dict]:
     return actions
 
 
+def adopt_winner_baselines(conn: Connection, profile, sub, version: int, score: int) -> str | None:
+    """A winner's checks measured, on the worker that judged it and under the same rules, every baseline a
+    calibration would: its score at the tighter cache budget, the short-request result, its accuracy under
+    load, and its answers. That worker keeps them as the new champion's, with the winning score, so it needs no
+    calibration. None when the winner checks did not run: the worker then measures
+    only the missing baselines, never the score."""
+    full = conn.execute(
+        select(jobs)
+        .where(
+            jobs.c.submission_id == sub.id,
+            jobs.c.stage == "full",
+            jobs.c.status == "done",
+            jobs.c.rule_hash == profile.rule_hash(),
+        )
+        .order_by(jobs.c.updated_at.desc())
+        .limit(1)
+    ).first()
+    result = (full.result if full else None) or {}
+    own = result.get("as_champion") or {}
+    if not (own.get("tight_capacity_milli_rps") and own.get("pctl")):
+        return None
+    record = {
+        "capacity_milli_rps": score,
+        "flag": "winning_score",
+        "simulated": bool(result.get("simulated", True)),
+        **{
+            k: own[k]
+            for k in ("tight_capacity_milli_rps", "pctl", "under_load", "kv_tokens", "peak_gpu_mib")
+            if own.get(k)
+        },
+    }
+    answers = _own_answers(conn, sub.id, profile, result)
+    if answers:
+        record["answers"] = answers
+    w = conn.execute(
+        select(workers).where(workers.c.id == full.lease_worker, workers.c.profile_id == sub.profile_id)
+    ).first()
+    if w is None:
+        return None
+    conn.execute(
+        update(workers)
+        .where(workers.c.id == w.id)
+        .values(
+            calibrated_champion_version=version,
+            calibrated_at=now(),
+            readiness={**(w.readiness or {}), "calibration": record},
+        )
+    )
+    return w.id
+
+
+def _own_answers(conn: Connection, sub_id: str, profile, full_result: dict) -> dict | None:
+    """The winner's answers to the screening and the offline questions of one bank, from its own screening and
+    evaluation. Both, from the same bank, or none: a later evaluation then has the champion answer the bank."""
+    offline = full_result.get("candidate_answers") or {}
+    screen = conn.execute(
+        select(jobs.c.result)
+        .where(
+            jobs.c.submission_id == sub_id,
+            jobs.c.stage == "screen",
+            jobs.c.status == "done",
+            jobs.c.rule_hash == profile.rule_hash(),
+        )
+        .order_by(jobs.c.updated_at.desc())
+        .limit(1)
+    ).scalar()
+    screening = ((screen or {}).get("candidate_answers")) or {}
+    bank_id = offline.get("bank_id")
+    if (
+        not bank_id
+        or screening.get("bank_id") != bank_id
+        or not offline.get("offline")
+        or not screening.get("screening")
+    ):
+        return None
+    return {"bank_id": bank_id, "screening": screening["screening"], "offline": offline["offline"]}
+
+
 def promote(conn: Connection, ctx: AppContext, profile, sub, compared_version: int) -> bool:
     res = conn.execute(
         update(champion_pointer)
@@ -125,6 +203,8 @@ def promote(conn: Connection, ctx: AppContext, profile, sub, compared_version: i
         )
     ).first()
     base = prev.capacity_milli_rps or 0
+    # the score it won with is final: published now and never measured again (no calibration)
+    score = int(base * (1 + (sub.bound_gain_ppm or 0) / 1e6)) if base else None
     conn.execute(
         champions.insert().values(
             profile_id=sub.profile_id,
@@ -133,8 +213,8 @@ def promote(conn: Connection, ctx: AppContext, profile, sub, compared_version: i
             author_hotkey=sub.hotkey,
             artifact_sha256=sub.artifact_sha256,
             rule_hash=sub.rule_hash,
-            capacity_milli_rps=int(base * (1 + (sub.bound_gain_ppm or 0) / 1e6)) if base else None,
-            capacity_measured=False,
+            capacity_milli_rps=score,
+            capacity_measured=score is not None,
             bound_gain_ppm=sub.bound_gain_ppm,
             status="current",
             attribution={
@@ -162,6 +242,8 @@ def promote(conn: Connection, ctx: AppContext, profile, sub, compared_version: i
     conn.execute(
         update(workers).where(workers.c.profile_id == sub.profile_id).values(calibrated_champion_version=None)
     )
+    if score:
+        adopt_winner_baselines(conn, profile, sub, new_version, score)
     audit.append(
         conn,
         "controller",

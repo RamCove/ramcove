@@ -271,6 +271,9 @@ def _lease(conn: Connection, ctx: AppContext, job, worker_id: str, profile, cham
         known = champion_own_answers(conn, champ, profile, payload["bank"])
         if known:
             payload["known_answers"] = known
+        if champ.submission_id and champ.capacity_measured and champ.capacity_milli_rps:
+            # a crowned champion's winning score is final: this worker measures only its other baselines
+            payload["known_score_milli_rps"] = champ.capacity_milli_rps
     if job.submission_id:
         sub = conn.execute(select(submissions).where(submissions.c.id == job.submission_id)).first()
         payload.update(submission_id=sub.id, artifact_sha256=sub.artifact_sha256)
@@ -402,6 +405,7 @@ PROGRESS_FIELDS = {
     "confirm_index",  # which of the confirmation runs at this rate (1-based) ...
     "confirm_of",  # ... of how many
     "answers_reused",  # a calibration reuses the champion's answers from its own evaluation (kept for the job)
+    "score_known",  # a calibration keeps the champion's winning score and measures only its baselines (kept)
 }
 
 
@@ -434,10 +438,10 @@ def progress(ctx: AppContext, worker_id: str, job_id: str, event: dict) -> dict:
                 clean["step_started_at"] = prev["step_started_at"]
         else:
             clean["step_started_at"] = at.isoformat()
-        if prev.get("answers_reused") and "answers_reused" not in clean:
-            clean["answers_reused"] = prev[
-                "answers_reused"
-            ]  # said once, at the start; true for the whole job
+        # said once, at the start of a calibration; true for the whole job
+        for flag in ("answers_reused", "score_known"):
+            if prev.get(flag) and flag not in clean:
+                clean[flag] = prev[flag]
         # progress never touches updated_at: while a job is leased, updated_at is the moment it was leased
         conn.execute(update(jobs).where(jobs.c.id == job_id).values(progress=clean, progress_at=at))
     return {"job_id": job_id, "progress": clean}

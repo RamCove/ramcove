@@ -85,7 +85,9 @@ def test_a_rollback_reuses_the_restored_stacks_calibration_and_stops_the_running
     _crown_a_winner(ctx)
     v0 = _v0_calibration(ctx)
     assert v0 and v0["capacity_milli_rps"]
-    running = queue.lease_next(ctx, "w-op-1")  # v1's calibration starts
+    # w-op-1 judged the winner and keeps its baselines; w-op-2 starts measuring v1's
+    bring_workers_online(ctx, ("w-op-2",))
+    running = queue.lease_next(ctx, "w-op-2")
     assert running["stage"] == "calibration" and running["champion"]["version"] == 1
 
     out = _rollback(ctx)
@@ -106,10 +108,10 @@ def test_a_rollback_reuses_the_restored_stacks_calibration_and_stops_the_running
     # v1's calibration is cancelled, and its worker is told to stop at its next report
     assert v1_cal == "cancelled"
     with pytest.raises(ServiceError) as e:
-        queue.progress(ctx, "w-op-1", running["job_id"], {"step": "champion_score", "run": 2})
+        queue.progress(ctx, "w-op-2", running["job_id"], {"step": "champion_tight_score", "run": 2})
     assert (e.value.code, e.value.status) == ("job_cancelled", 410)
     # its late result changes nothing
-    queue.complete(ctx, "w-op-1", running["job_id"], {"stage": "calibration", "capacity_milli_rps": 1})
+    queue.complete(ctx, "w-op-2", running["job_id"], {"stage": "calibration", "capacity_milli_rps": 1})
     nxt = queue.lease_next(ctx, "w-op-1")
     assert nxt is None or nxt["stage"] != "calibration"
     with tx(ctx.engine) as conn:
