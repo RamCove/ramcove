@@ -53,7 +53,7 @@ def replacement_decision(readings: list[Reading], rule: ReplacementRule, champio
     if first <= rule.delta_ppm:
         why = (
             "the challenger did not reach the champion's score"
-            if first < 0
+            if first <= -1_000_000  # no rate was measured
             else f"gain {first / 1e4:.2f}% does not exceed the {rule.delta_ppm / 1e4:.2f}% margin"
         )
         return Decision("lose", first, 1, tuple(reasons + [why]))
