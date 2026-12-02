@@ -715,7 +715,7 @@ function LiveBoard({ data }: { data: Overview }) {
               <div>
                 <p className="eyebrow">Chain and evidence</p>
                 <p className="mt-1.5 text-[16px] font-semibold text-text">
-                  What this build reads, and what it only proposes
+                  What this build reads from the chain
                 </p>
               </div>
               {chain?.simulated && <SimulatedTag what="dev chain" />}
@@ -832,18 +832,10 @@ function MiniStat({ label, value }: { label: string; value: ReactNode }) {
 }
 
 function Audiences() {
-  const cards = [
-    {
-      who: "For miners",
-      title: "Make the GPU do more. Get paid for it.",
-      points: [
-        "Submit a patch to the pinned engine with the ramcove-miner command line",
-        "Submit for free with a registered hotkey, and see your place in the queue",
-        "Follow every stage on the dashboard, and read exactly why a submission ended",
-      ],
-      href: "/docs#miners",
-      cta: "Read the miner guide",
-    },
+  const points = [
+    "Submit a patch to the pinned engine with the ramcove-miner command line",
+    "Submit for free with a registered hotkey, and see your place in the queue",
+    "Follow every stage on the dashboard, and read exactly why a submission ended",
   ];
   return (
     <Section
@@ -856,51 +848,30 @@ function Audiences() {
         </>
       }
     >
-      <div className="grid gap-5">
-        {cards.map((c, i) => (
-          <article
-            key={c.who}
-            style={{ "--i": i } as React.CSSProperties}
-            className={clsx(
-              "reveal flex flex-col rounded-[var(--radius-card)] border p-8 transition-transform duration-300 hover:-translate-y-1 sm:p-10",
-              i === 0
-                ? "border-transparent bg-band text-on-band"
-                : "border-line bg-surface text-text",
-            )}
+      <article className="reveal grid gap-8 rounded-[var(--radius-card)] border border-transparent bg-band p-8 text-on-band sm:p-10 lg:grid-cols-[1fr_1.15fr] lg:items-center">
+        <div>
+          <h3 className="font-display text-balance text-[32px] leading-[1.1] sm:text-[38px]">
+            Make the GPU do more. Get paid for it.
+          </h3>
+          <Link
+            href="/docs#miners"
+            className="mt-8 inline-flex h-11 w-fit items-center gap-2 rounded-[var(--radius-sm)] bg-accent px-5 text-[14px] font-medium text-on-accent transition-colors hover:bg-accent-strong"
           >
-            <p className={clsx("eyebrow", i === 0 && "!text-on-band/70")}>
-              {c.who}
-            </p>
-            <h3 className="font-display text-balance mt-6 text-[32px] leading-[1.1] sm:text-[38px]">
-              {c.title}
-            </h3>
-            <ul className="mt-8 flex-1 space-y-3.5">
-              {c.points.map((p) => (
-                <li key={p} className="flex gap-3 text-[15px] leading-relaxed">
-                  <span
-                    aria-hidden
-                    className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
-                  />
-                  <span className={i === 0 ? "text-on-band/80" : "text-muted"}>
-                    {p}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <Link
-              href={c.href}
-              className={clsx(
-                "mt-10 inline-flex h-11 w-fit items-center gap-2 rounded-[var(--radius-sm)] px-5 text-[14px] font-medium transition-colors",
-                i === 0
-                  ? "bg-accent text-on-accent hover:bg-accent-strong"
-                  : "border border-line-strong bg-bg text-text hover:bg-surface-2",
-              )}
-            >
-              {c.cta} <span aria-hidden>→</span>
-            </Link>
-          </article>
-        ))}
-      </div>
+            Read the miner guide <span aria-hidden>→</span>
+          </Link>
+        </div>
+        <ul className="space-y-3.5">
+          {points.map((p) => (
+            <li key={p} className="flex gap-3 text-[15px] leading-relaxed">
+              <span
+                aria-hidden
+                className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+              />
+              <span className="text-on-band/80">{p}</span>
+            </li>
+          ))}
+        </ul>
+      </article>
     </Section>
   );
 }
