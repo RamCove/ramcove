@@ -251,6 +251,11 @@ function ChampionPanel({ data }: { data: Overview }) {
         ) : (
           <SimulatedTag
             what={champion.capacity_measured ? "simulated score" : "estimate"}
+            title={
+              champion.capacity_measured
+                ? undefined
+                : "Calculated: the previous champion's measured score plus this champion's gain. Replaced by the measured score when its calibration on the GPU finishes."
+            }
           />
         )}
       </div>

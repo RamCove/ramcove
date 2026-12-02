@@ -201,12 +201,15 @@ export function StatePill({ state, label }: { state: string; label?: string }) {
   );
 }
 
-export function SimulatedTag({ what = "simulated" }: { what?: string }) {
+export function SimulatedTag({
+  what = "simulated",
+  title = "Produced in simulation mode by the simulated GPU workers",
+}: {
+  what?: string;
+  title?: string;
+}) {
   return (
-    <Pill
-      tone="sim"
-      title="Produced in simulation mode by the simulated GPU workers"
-    >
+    <Pill tone="sim" title={title}>
       {what}
     </Pill>
   );
