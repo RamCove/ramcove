@@ -45,6 +45,7 @@ def execute(
                 base_rps=start,
                 bank=bank,
                 on_progress=on_progress,
+                known_answers=payload.get("known_answers"),
             )
         candidate = _params(provider.resolve_stack(fetch_artifact(payload["artifact_sha256"])))
         calibration = payload.get("calibration") or {}

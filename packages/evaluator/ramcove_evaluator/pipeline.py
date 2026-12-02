@@ -17,6 +17,7 @@ capacity reading mixes the bank's traffic with its own drand seed.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 from dataclasses import asdict
 
@@ -97,6 +98,9 @@ QUALITY_CENTI, CHECK_CENTI = (
 CHAMPION_ANSWERS_CENTI = (
     75  # the champion answers a bank once per worker, when crowned or when the bank rotates
 )
+SCREENING_ANSWERS_CENTI = (
+    4  # only the 200 screening questions, when a new champion's other answers are reused
+)
 CALIBRATION_CENTI = (
     576  # the champion's fixed score on one worker: search and confirmation, tight budget, P-ctl
 )
@@ -129,8 +133,15 @@ def _outcomes(
     return tuple(out)
 
 
-def champion_answers(champion: StackParams, bank: Bank, on_progress: Reporter | None = None) -> dict:
-    """The champion's right/wrong per bank question, kept in the worker's calibration record for the period."""
+def champion_answers(
+    champion: StackParams, bank: Bank, on_progress: Reporter | None = None, known_offline: str | None = None
+) -> dict:
+    """The champion's right/wrong per bank question, kept in the worker's calibration record for the period.
+    ``known_offline``: its answers to the offline questions, already measured in its own evaluation (see
+    ``reusable_offline``); then only the screening questions are asked, and they report the progress."""
+    if known_offline:
+        screening = _outcomes(champion, bank.screening, bank.answer_seed, on_progress, "champion_answers")
+        return {"bank_id": bank.bank_id, "screening": pack_outcomes(screening), "offline": known_offline}
     return {
         "bank_id": bank.bank_id,
         "screening": pack_outcomes(_outcomes(champion, bank.screening, bank.answer_seed)),
@@ -138,6 +149,20 @@ def champion_answers(champion: StackParams, bank: Bank, on_progress: Reporter | 
             _outcomes(champion, bank.offline, bank.answer_seed, on_progress, "champion_answers")
         ),
     }
+
+
+def reusable_offline(known: dict | None, bank: Bank) -> str | None:
+    """A new champion's answers to this period's offline questions, from its own evaluation. They are the same
+    questions with the same answer seed, from the same artifact under the same profile, so its calibration
+    does not ask them again. Only for this bank: after a rotation the questions differ."""
+    if not known or known.get("bank_id") != bank.bank_id or not known.get("offline"):
+        return None
+    try:
+        size = len(base64.b64decode(known["offline"], validate=True))
+    except (ValueError, TypeError):
+        return None
+    # exactly one bit per question of this bank, or it is not a packing of these answers: ask them
+    return known["offline"] if size == (len(bank.offline) + 7) // 8 else None
 
 
 def _cached_answers(calibration: dict | None, bank: Bank) -> dict | None:
@@ -346,12 +371,21 @@ def calibrate(
     base_rps: float,
     bank: Bank,
     on_progress: Reporter | None = None,
+    known_answers: dict | None = None,
 ) -> dict:
     """The champion's fixed score on this worker: confirmed capacity at the full and the tighter cache budget,
     and its short-request baseline, measured once, when the champion is crowned; plus its answers to the
-    current bank, which are refreshed when the bank rotates."""
+    current bank, which are refreshed when the bank rotates. ``known_answers``: the answers it gave in its own
+    evaluation (``{"bank_id", "offline"}``), reused for this bank instead of asking the questions again."""
     seed = f"{bank.traffic_seed}:{seed}"
-    send(on_progress, "champion_score", rate_milli_rps=int(base_rps * 1000))
+    known_offline = reusable_offline(known_answers, bank)
+    # the dashboard leaves the reused questions out of the time left
+    send(
+        on_progress,
+        "champion_score",
+        rate_milli_rps=int(base_rps * 1000),
+        **({"answers_reused": 1} if known_offline else {}),
+    )
     cap, cap_runs = _fixed_score(
         champion, base_rps, profile, seed, FULL_BUDGET_GIB, on_progress, "champion_score"
     )
@@ -381,7 +415,8 @@ def calibrate(
             "attainment_bp": ctl.attainment_bp,
             "errored_or_rejected": ctl.errored_or_rejected,
         },
-        "answers": champion_answers(champion, bank, on_progress),
+        "answers": champion_answers(champion, bank, on_progress, known_offline),
+        "answers_reused": bool(known_offline),
         "under_load": _confirmation_accuracy(cap_runs),
         **(
             {}
@@ -392,7 +427,8 @@ def calibrate(
                 "start_peak_gpu_mib": champion.start_peak_mib,
             }
         ),
-        "gpu_centi": CALIBRATION_CENTI + CHAMPION_ANSWERS_CENTI,
+        "gpu_centi": CALIBRATION_CENTI
+        + (SCREENING_ANSWERS_CENTI if known_offline else CHAMPION_ANSWERS_CENTI),
     }
 
 
@@ -553,6 +589,8 @@ def evaluate(
     }
     if fresh_answers:
         result["champion_answers"] = fresh_answers
+    # this submission's own answers, private: if it is crowned, its calibration reuses them
+    result["candidate_answers"] = {"bank_id": bank.bank_id, "offline": pack_outcomes(cand)}
     # the bank's traffic scripts, varied by each reading's own drand round
     reading_seeds = [
         f"{bank.traffic_seed}:{seed}:reading0",
