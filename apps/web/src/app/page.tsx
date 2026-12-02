@@ -254,7 +254,7 @@ function ChampionPanel({ data }: { data: Overview }) {
             title={
               champion.capacity_measured
                 ? undefined
-                : "Calculated: the previous champion's measured score plus this champion's gain. Replaced by the measured score when its calibration on the GPU finishes."
+                : "Not yet measured on the GPU."
             }
           />
         )}

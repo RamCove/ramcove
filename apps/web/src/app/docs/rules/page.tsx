@@ -269,8 +269,9 @@ export default async function CompetitionPage() {
             />
           </div>
           <p className="mt-4 text-[13px] leading-relaxed text-muted">
-            Ties keep the incumbent. The champion&apos;s score is measured once
-            per worker, when it is crowned, and never again. If another
+            Ties keep the incumbent. A champion&apos;s score is the score it
+            won with: published when it is crowned and never measured again
+            (version 0, the tuned baseline, was measured once on the GPU). If another
             submission is crowned while a measured winner waits, the winner is
             set against the new champion by arithmetic, (1 + G) / (1 + G
             <sub>new</sub>) − 1: nothing is measured again.{" "}
@@ -549,11 +550,14 @@ export default async function CompetitionPage() {
               <Td>winners only, from the reserve</Td>
             </tr>
             <tr>
-              <Td>new champion&apos;s score</Td>
+              <Td>new champion&apos;s missing baselines</Td>
               <Td className="num whitespace-nowrap">
                 {centiHours(p.envelope.recalibration_on_promotion)}
               </Td>
-              <Td>once per promotion, on every worker, from the reserve</Td>
+              <Td>
+                at most, only where its winner checks did not measure them;
+                its score is never measured again
+              </Td>
             </tr>
             <tr>
               <Td>champion&apos;s answers to a new bank</Td>

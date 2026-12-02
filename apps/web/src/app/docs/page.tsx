@@ -47,7 +47,7 @@ const WORKFLOW: { name: string; cost: string; what: string; why: string }[] = [
     name: "Capacity reading",
     cost: "~1.08 GPU-h",
     what: "Eight-minute runs from the champion's fixed score, stepping up 3% after each run that passes the gates.",
-    why: "The champion was measured once, when it was crowned, so only the challenger has to be measured now.",
+    why: "The champion's score is the score it won with, final, so only the challenger has to be measured now.",
   },
   {
     name: "The rule",

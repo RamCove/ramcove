@@ -358,8 +358,9 @@ export default async function SubmissionPage({
               <p className="mt-3 text-[12px] leading-relaxed text-muted">
                 Each reading runs fresh test traffic and finds the highest
                 request rate the challenger sustains within the latency and
-                quality limits. The champion&apos;s score was measured once,
-                when it was crowned, and is not measured again.
+                quality limits. The champion&apos;s score is the score it won
+                with (version 0&apos;s was measured once on the GPU) and is not
+                measured again.
               </p>
             </Card>
           )}

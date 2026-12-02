@@ -78,7 +78,7 @@ const KIND: Record<string, { label: string; blurb: string }> = {
   calibration: {
     label: "Calibration",
     blurb:
-      "Measures the current champion on this GPU. Every submission is compared with this score, so the queue starts when it finishes.",
+      "Measures what this GPU needs from the current champion before it judges submissions: the baseline's score, or the baselines a new champion's own evaluation did not measure. A new champion's winning score is final and is not measured again. The queue starts when it finishes.",
   },
   screen: {
     label: "Screening",
