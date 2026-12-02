@@ -1,18 +1,19 @@
 import { AutoRefresh, TimeAgo } from "@/components/client";
-import { RunningJobs, type Progress, type RunningItem } from "@/components/running";
+import {
+  RunningJobs,
+  type Progress,
+  type RunningItem,
+} from "@/components/running";
 import {
   Card,
   Empty,
   Mono,
-  Notice,
   PageHeader,
   Pill,
-  SimulatedTag,
   StatePill,
   Table,
   Td,
 } from "@/components/ui";
-import { apiGetOrNull } from "@/lib/server-api";
 import {
   admissionKey,
   BELOW_CHAMPION_PPM,
@@ -20,49 +21,57 @@ import {
   rps,
   runSpan,
 } from "@/lib/format";
+import { apiGetOrNull } from "@/lib/server-api";
 import clsx from "clsx";
 import type { Metadata } from "next";
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Dashboard" };
 
 type Group = "in_progress" | "waiting" | "promoted" | "rejected" | "closed";
 
-type WorkflowStep = {
-  key: string;
-  name: string;
-  what: string;
-  when: string;
-  gpu_centi: number;
-  states: string[];
+type RunTime = {
+  seconds: number;
+  running: boolean;
+  stages: { stage: string; seconds: number; running: boolean }[];
+} | null;
+
+type Item = {
+  submission_id: string;
+  hotkey: string | null;
+  lineage: string;
+  method: string | null;
+  mechanism: string | null;
+  trusted_fixture: string | null;
+  state: string;
+  state_label: string;
+  group: Group;
+  current_stage: {
+    stage: string;
+    status: string;
+    progress: Progress | null;
+    progress_label: string | null;
+    progress_at: string | null;
+  } | null;
+  first_gain_ppm: number | null;
+  bound_gain_ppm: number | null;
+  run_time?: RunTime;
+  outcome: { code: string; summary: string } | null;
+  created_at: string;
+  updated_at: string;
 };
 
-/** Which part of the workflow a submission is in right now. */
-function stepOf(item: {
-  state: string;
-  current_stage: { stage: string; progress: Progress | null } | null;
-}) {
-  const stage = item.current_stage?.stage;
-  const step = item.current_stage?.progress?.step;
-  if (stage === "screen") return "screen";
-  if (stage === "calibration") return "promotion";
-  if (stage === "full" || stage === "reproduce") {
-    if (step === "reading") return "reading";
-    if (
-      step &&
-      ["memory", "short_request", "live_conversations", "soak"].includes(step)
-    )
-      return "winner_checks";
-    if (step === "quality" || step === "champion_answers") return "quality";
-    return "quality";
-  }
-  if (["in_review", "ready_for_promotion", "promoted"].includes(item.state))
-    return "promotion";
-  if (["waitlisted", "invited", "admitted"].includes(item.state)) return "admission";
-  if (item.state === "preflight_passed") return "preflight";
-  return null;
-}
+type King = {
+  slot: number;
+  version: number | null;
+  author: string | null;
+  status: string;
+  share_bp: number;
+  eligible: boolean;
+  promoted_at: string | null;
+};
 
 type Dashboard = {
   // older snapshots predate the GPU name
@@ -82,51 +91,11 @@ type Dashboard = {
     readings?: { reading_milli_rps: number; against_milli_rps: number }[];
   };
   // the recorded preview snapshot may predate the king queue
-  kings?: {
-    slot: number;
-    version: number | null;
-    author: string | null;
-    status: string;
-    share_bp: number;
-    eligible: boolean;
-    promoted_at: string | null;
-  }[];
-  fixed_scores: {
-    worker: string;
-    champion_version: number | null;
-    current: boolean;
-    fixed_score_milli_rps: number | null;
-    tight_fixed_score_milli_rps: number | null;
-    measured_at: string | null;
-  }[];
+  kings?: King[];
   counts: Record<Group, number>;
   total: number;
-  items: {
-    submission_id: string;
-    hotkey: string | null;
-    lineage: string;
-    method: string | null;
-    mechanism: string | null;
-    trusted_fixture: string | null;
-    state: string;
-    state_label: string;
-    group: Group;
-    current_stage: {
-      stage: string;
-      status: string;
-      progress: Progress | null;
-      progress_label: string | null;
-      progress_at: string | null;
-    } | null;
-    first_gain_ppm: number | null;
-    bound_gain_ppm: number | null;
-    run_time: RunTime;
-    outcome: { code: string; summary: string } | null;
-    created_at: string;
-    updated_at: string;
-  }[];
-  workflow: WorkflowStep[];
-  running: RunningItem[];
+  items: Item[];
+  running?: RunningItem[];
   rejection_reasons: { code: string; count: number; example: string | null }[];
   miners: {
     hotkey: string | null;
@@ -156,56 +125,6 @@ type QueueItem = {
 };
 type QueuePage = { items: QueueItem[] };
 
-const GROUPS: {
-  key: Group;
-  label: string;
-  hint: string;
-  tone: string;
-  bar: string;
-}[] = [
-  {
-    key: "in_progress",
-    label: "In evaluation",
-    hint: "in the queue or being measured",
-    tone: "text-accent-ink",
-    bar: "bg-accent",
-  },
-  {
-    key: "waiting",
-    label: "Waiting",
-    hint: "checked or on the free waiting list",
-    tone: "text-text",
-    bar: "bg-line-strong",
-  },
-  {
-    key: "promoted",
-    label: "Promoted",
-    hint: "became the champion",
-    tone: "text-ok",
-    bar: "bg-ok",
-  },
-  {
-    key: "rejected",
-    label: "Rejected",
-    hint: "did not clear the rules",
-    tone: "text-danger",
-    bar: "bg-danger",
-  },
-  {
-    key: "closed",
-    label: "Closed",
-    hint: "withdrawn or stopped by an operator-side failure",
-    tone: "text-warn",
-    bar: "bg-warn",
-  },
-];
-
-type RunTime = {
-  seconds: number;
-  running: boolean;
-  stages: { stage: string; seconds: number; running: boolean }[];
-} | null;
-
 const STAGE_NAMES: Record<string, string> = {
   screen: "screening",
   full: "evaluation",
@@ -213,12 +132,91 @@ const STAGE_NAMES: Record<string, string> = {
   calibration: "calibration",
 };
 
+// Which tab a submission belongs to, by its state.
+const SCREENING = ["screening"];
+const EVALUATING = [
+  "eval_queued",
+  "evaluating",
+  "reproduce_queued",
+  "reproducing",
+  "in_review",
+  "ready_for_promotion",
+];
+const REJECTED = [
+  "not_promoted",
+  "rejected_preflight",
+  "rejected_screen",
+  "review_rejected",
+  "expired_unregistered",
+];
+
+const TABS = [
+  "queue",
+  "screening",
+  "evaluating",
+  "kings",
+  "rejected",
+  "all",
+  "miners",
+] as const;
+type Tab = (typeof TABS)[number];
+
+const TAB_INFO: Record<Tab, { label: string; blurb: string }> = {
+  queue: {
+    label: "Queue",
+    blurb:
+      "Every submission in the queue, in the order it is tested: the finalized block when it joined, then its place within that block. Finishing first never lets a later submission jump ahead.",
+  },
+  screening: {
+    label: "Screening",
+    blurb:
+      "The first GPU step, about 12 minutes: the patch is built in isolation, the engine starts, and it answers smoke questions under a short load. Screening can only reject; it never judges speed.",
+  },
+  evaluating: {
+    label: "Evaluating",
+    blurb:
+      "Quality on this week's questions, then capacity readings against the champion's fixed score. A winner is finalized before it is promoted.",
+  },
+  kings: {
+    label: "Kings",
+    blurb:
+      "The challenger that beats King #1 becomes the new King #1, every king moves down one place, and King #5 leaves the queue. Each king below King #1 earns 20%; King #1 earns the rest, including the share of every empty slot.",
+  },
+  rejected: {
+    label: "Rejected",
+    blurb:
+      "Submissions that did not replace the champion or failed a check. Every one names the rule it failed; open a row for the measurements.",
+  },
+  all: {
+    label: "All submissions",
+    blurb:
+      "Every submission, newest activity first. Open a row for its full timeline and measurements.",
+  },
+  miners: {
+    label: "Miners",
+    blurb: "Masked hotkeys, with each miner's record so far.",
+  },
+};
+
+// Older links used ?show=<group>.
+const LEGACY_SHOW: Record<string, Tab> = {
+  in_progress: "evaluating",
+  waiting: "queue",
+  promoted: "kings",
+  rejected: "rejected",
+  closed: "all",
+};
+
+function isTab(v: string | undefined): v is Tab {
+  return !!v && (TABS as readonly string[]).includes(v);
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ show?: string }>;
+  searchParams: Promise<{ tab?: string; show?: string }>;
 }) {
-  const { show } = await searchParams;
+  const { tab: tabParam, show } = await searchParams;
   const [data, admitted, waiting] = await Promise.all([
     apiGetOrNull<Dashboard>("/v1/dashboard"),
     apiGetOrNull<QueuePage>("/v1/queue?kind=admitted"),
@@ -231,165 +229,81 @@ export default async function DashboardPage({
       </Empty>
     );
   }
-  const filter = GROUPS.some((g) => g.key === show) ? (show as Group) : null;
-  const items = filter
-    ? data.items.filter((i) => i.group === filter)
-    : data.items;
-  const { champion } = data;
+  const tab: Tab = isTab(tabParam)
+    ? tabParam
+    : ((show ? LEGACY_SHOW[show] : undefined) ?? "all");
   const kings = data.kings ?? [];
   const running = data.running ?? [];
-  // the recorded preview snapshot may predate these fields
-  const steps = data.workflow ?? [];
+  const inQueue = admitted?.items ?? [];
+  const onWaitingList = waiting?.items ?? [];
+  const byState = (states: string[]) =>
+    data.items.filter((i) => states.includes(i.state));
+  const lists = {
+    screening: byState(SCREENING),
+    evaluating: byState(EVALUATING),
+    rejected: byState(REJECTED),
+  };
+  const held = kings.filter((k) => k.author).length;
+  const counts: Record<Tab, ReactNode> = {
+    queue: inQueue.length + onWaitingList.length,
+    screening: lists.screening.length,
+    evaluating: lists.evaluating.length,
+    kings: kings.length ? `${held}/${kings.length}` : held,
+    rejected: data.counts.rejected ?? lists.rejected.length,
+    all: data.total,
+    miners: data.miners.length,
+  };
+  // the next submission a free worker takes: the first in the queue that is not on a GPU yet
+  const next = inQueue.find(
+    (it) => !it.current_stage || it.current_stage.status !== "leased",
+  );
 
   return (
-    <div className="min-w-0 space-y-8">
+    <div className="min-w-0 space-y-6">
       <PageHeader
         eyebrow="For miners"
         title="Dashboard"
-        lede="Where every submission stands: what is being measured, what is waiting, what won and why the others were rejected."
+        lede="What is running now, what is next, and how every submission ended."
         actions={<AutoRefresh seconds={5} />}
       />
 
-      <section className="grid gap-5 lg:grid-cols-[1.15fr_2fr]">
-        <div
-          className="flex flex-col justify-between rounded-[var(--radius-card)] border border-transparent bg-band p-6 text-on-band"
-          style={{ boxShadow: "var(--shadow)" }}
-        >
-          <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-on-band/60">
-              King #1 · current champion
-            </p>
-            <p className="font-display mt-3 text-[34px] leading-none">
-              Version {champion.version}
-              <span className="ml-2 text-[20px] italic text-on-band/60">
-                {champion.is_baseline ? "baseline" : "challenger"}
-              </span>
-            </p>
-            <p className="mt-3 text-[14px] text-on-band/70">
-              {champion.is_baseline ? (
-                "No miner holds the crown yet. All five king slots are empty, so the allocation is burned until a challenger beats the baseline."
-              ) : (
-                <>
-                  Held by{" "}
-                  <span className="font-mono text-on-band">
-                    {champion.author}
-                  </span>
-                </>
-              )}
-            </p>
-          </div>
-          <dl className="mt-8 grid grid-cols-2 gap-4 border-t border-on-band/15 pt-5">
-            <div>
-              <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-on-band/55">
-                Capacity
-              </dt>
-              <dd className="num mt-1 font-mono text-[20px]">
-                {rps(champion.capacity_milli_rps)}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-on-band/55">
-                Gain
-              </dt>
-              <dd className="num mt-1 font-mono text-[20px] text-accent">
-                {gain(champion.bound_gain_ppm)}
-              </dd>
-            </div>
-          </dl>
-          {champion.measured_against_milli_rps ? (
-            <p className="mt-4 text-[12px] leading-snug text-on-band/60">
-              Each worker measures capacity for itself, so these two numbers
-              have different baselines.{" "}
-              {(champion.readings?.length ?? 0) > 1 ? (
-                <>
-                  The first reading was close to the margin, so it got a second
-                  one, and the gain is the average of{" "}
-                  {champion.readings!
-                    .map((r) => `${rps(r.reading_milli_rps)}`)
-                    .join(" and ")}{" "}
-                  against {rps(champion.measured_against_milli_rps)}
-                </>
-              ) : (
-                <>
-                  The gain is {rps(champion.reading_milli_rps)} against{" "}
-                  {rps(champion.measured_against_milli_rps)}
-                </>
-              )}
-              , the previous champion&apos;s fixed score on{" "}
-              <span className="font-mono">{champion.measured_on_worker}</span>,
-              the worker that judged it. The capacity above is the first
-              worker&apos;s measurement of this champion.
-            </p>
-          ) : null}
-        </div>
-
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-card)] border border-line bg-line sm:grid-cols-3 lg:grid-cols-5">
-          {GROUPS.map((g) => {
-            const active = filter === g.key;
-            const n = data.counts[g.key] ?? 0;
-            return (
-              <Link
-                key={g.key}
-                href={active ? "/dashboard" : `/dashboard?show=${g.key}`}
-                aria-current={active ? "true" : undefined}
-                className={clsx(
-                  "group relative flex flex-col bg-surface p-5 transition-colors hover:bg-bg",
-                  active && "bg-bg",
-                )}
-              >
-                <span className="eyebrow">{g.label}</span>
-                <span
-                  className={clsx(
-                    "num mt-3 font-mono text-[34px] leading-none tracking-[-0.03em]",
-                    g.tone,
-                  )}
-                >
-                  {n}
-                </span>
-                <span className="mt-2 flex-1 text-[12.5px] leading-snug text-muted">
-                  {g.hint}
-                </span>
-                <span className="mt-4 h-1 rounded-full bg-surface-3">
-                  <span
-                    className={clsx("block h-full rounded-full", g.bar)}
-                    style={{
-                      width: `${data.total ? Math.max(4, Math.round((n / data.total) * 100)) : 0}%`,
-                    }}
-                  />
-                </span>
-                {active && (
-                  <span
-                    aria-hidden
-                    className="absolute inset-x-0 top-0 h-[2px] bg-accent"
-                  />
-                )}
-              </Link>
-            );
-          })}
-        </div>
-      </section>
+      <ChampionStrip data={data} held={held} slots={kings.length} />
 
       <section id="running" className="scroll-mt-24">
-        <Card
-          eyebrow="Running now"
-          title={
-            running.length === 0
-              ? "Nothing is running right now"
-              : running.length === 1
+        {running.length === 0 ? (
+          <div
+            className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-[var(--radius-card)] border border-line bg-surface px-6 py-4"
+            style={{ boxShadow: "var(--shadow)" }}
+          >
+            <span className="eyebrow">Running now</span>
+            <span className="text-[14px] text-muted">
+              Nothing is running right now.{" "}
+              {next ? (
+                <>
+                  Next up:{" "}
+                  <Link
+                    href={`/submissions/${next.submission_id}`}
+                    className="font-medium text-text hover:underline"
+                  >
+                    {next.lineage}
+                  </Link>
+                  , as soon as a worker is free.
+                </>
+              ) : (
+                "The queue is empty."
+              )}
+            </span>
+          </div>
+        ) : (
+          <Card
+            eyebrow="Running now"
+            title={
+              running.length === 1
                 ? "1 job on a GPU"
                 : `${running.length} jobs on GPUs`
-          }
-          subtitle={
-            running.length === 0
-              ? undefined
-              : "Live from the workers. Times are in your time zone; the finish time is an estimate from how long each step usually takes on this GPU."
-          }
-        >
-          {running.length === 0 ? (
-            <p className="pb-2 pt-1 text-[14px] text-muted">
-              The next submission in the queue starts as soon as a worker is free.
-            </p>
-          ) : (
+            }
+            subtitle="Live from the workers. Times are in your time zone; the finish time is an estimate from how long each step usually takes on this GPU."
+          >
             <div className="pb-1 pt-2">
               <RunningJobs
                 jobs={running}
@@ -397,363 +311,339 @@ export default async function DashboardPage({
                 gpu={data.profile.gpu}
               />
             </div>
-          )}
-        </Card>
+          </Card>
+        )}
       </section>
 
-      {kings.length > 0 ? (
-        <Card
-          eyebrow="King of the hill"
-          title="Five kings"
-          subtitle="The challenger that beats King #1 becomes the new King #1, every king moves down one place, and King #5 leaves the queue. Each king below King #1 earns 20%; King #1 earns the rest, including the share of every empty slot. An ineligible king's share is burned."
-        >
-          <Table head={["Slot", "King", "Version", "Share", "Status"]} minWidth={420}>
-            {kings.map((k) => (
-              <tr key={k.slot}>
-                <Td className="whitespace-nowrap font-mono text-[13px]">
-                  King #{k.slot}
-                </Td>
-                <Td>
-                  {k.author ? (
-                    <Mono>{k.author}</Mono>
-                  ) : (
-                    <span className="text-muted">empty</span>
-                  )}
-                </Td>
-                <Td className="num font-mono text-[13px]">
-                  {k.version ?? "—"}
-                </Td>
-                <Td className="num font-mono text-[13px]">
-                  {(k.share_bp / 100).toFixed(0)}%
-                </Td>
-                <Td>
-                  <Pill
-                    tone={
-                      k.eligible ? "ok" : k.author || !kings[0]?.author ? "warn" : "neutral"
-                    }
-                  >
-                    {k.eligible
-                      ? "earns"
-                      : k.author
-                        ? "ineligible · burned"
-                        : kings[0]?.author
-                          ? "empty · to King #1"
-                          : "empty · burned"}
-                  </Pill>
-                </Td>
-              </tr>
-            ))}
-          </Table>
-        </Card>
-      ) : null}
-
-      <section id="queue" className="scroll-mt-24 space-y-5">
-        <div className="grid items-start gap-5 lg:grid-cols-[1.6fr_1fr]">
-          <Card
-            eyebrow="Order of work"
-            title="In the queue, in the order they are tested"
-            subtitle="Ordered by admission: the finalized block when each submission joined the queue, then its order within that block. Finishing first never lets a later submission jump ahead."
-          >
-            {!admitted || admitted.items.length === 0 ? (
-              <p className="py-3 text-[14px] text-muted">
-                No submission is being evaluated right now.
-              </p>
-            ) : (
-              <ol className="divide-y divide-line">
-                {admitted.items.map((it, i) => (
-                  <li
-                    key={it.submission_id}
-                    className="flex items-start gap-4 py-3.5"
-                  >
-                    <span className="num w-8 shrink-0 pt-0.5 font-mono text-[20px] leading-none text-accent-ink">
-                      {i + 1}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <Link
-                        href={`/submissions/${it.submission_id}`}
-                        className="font-medium text-text hover:underline"
-                      >
-                        {it.lineage}
-                      </Link>
-                      <p className="num mt-0.5 font-mono text-[11.5px] text-faint">
-                        {it.hotkey ?? "—"} · admitted at{" "}
-                        {admissionKey(it.admission_key)}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <StatePill state={it.state} label={it.state_label} />
-                      {it.current_stage && (
-                        <p className="mt-1 max-w-[22rem] text-[12px] leading-snug text-muted">
-                          {it.current_stage.progress_label ??
-                            `${STAGE_NAMES[it.current_stage.stage] ?? it.current_stage.stage} · ${it.current_stage.status}`}
-                        </p>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </Card>
-          <Card
-            eyebrow="Waiting list"
-            title="Free, waiting for capacity"
-            subtitle="Submitting is free. When capacity frees up, the oldest waiting submission is invited to join the queue."
-          >
-            {!waiting || waiting.items.length === 0 ? (
-              <p className="py-3 text-[14px] text-muted">Nobody is waiting.</p>
-            ) : (
-              <ol className="divide-y divide-line">
-                {waiting.items.map((it, i) => (
-                  <li
-                    key={it.submission_id}
-                    className="flex items-center gap-3 py-3"
-                  >
-                    <span className="num w-6 shrink-0 font-mono text-[14px] text-faint">
-                      {i + 1}
-                    </span>
-                    <Link
-                      href={`/submissions/${it.submission_id}`}
-                      className="min-w-0 flex-1 truncate text-[14px] text-text hover:underline"
-                    >
-                      {it.lineage}
-                    </Link>
-                    <StatePill state={it.state} label={it.state_label} />
-                  </li>
-                ))}
-              </ol>
-            )}
-          </Card>
+      <section id="submissions" className="scroll-mt-24">
+        <TabBar active={tab} counts={counts} />
+        <p className="mt-4 max-w-3xl text-[13.5px] leading-relaxed text-muted">
+          {TAB_INFO[tab].blurb}
+        </p>
+        <div className="mt-4">
+          {tab === "queue" && (
+            <QueueTab inQueue={inQueue} waitingList={onWaitingList} />
+          )}
+          {tab === "screening" && (
+            <Submissions
+              items={lists.screening}
+              empty="Nothing is in screening right now."
+            />
+          )}
+          {tab === "evaluating" && (
+            <Submissions
+              items={lists.evaluating}
+              empty="Nothing is being evaluated right now."
+            />
+          )}
+          {tab === "kings" && <KingsTab data={data} kings={kings} />}
+          {tab === "rejected" && (
+            <div className="space-y-4">
+              <RejectionReasons reasons={data.rejection_reasons} />
+              <Submissions items={lists.rejected} empty="No rejections yet." />
+            </div>
+          )}
+          {tab === "all" && (
+            <Submissions
+              items={data.items}
+              empty="No submissions yet. The first one appears as soon as it passes the free checks."
+            />
+          )}
+          {tab === "miners" && <MinersTab miners={data.miners} />}
         </div>
       </section>
+    </div>
+  );
+}
 
-      <Card
-        eyebrow={
-          filter
-            ? `Showing: ${GROUPS.find((g) => g.key === filter)?.label}`
-            : "All submissions"
-        }
-        title={`${items.length} submission${items.length === 1 ? "" : "s"}`}
-        subtitle="Newest activity first. Open a row for its full timeline and measurements."
-        actions={
-          filter ? (
-            <Link href="/dashboard" className="link text-[14px]">
-              Show all
-            </Link>
-          ) : undefined
-        }
-      >
-        {items.length === 0 ? (
-          <Empty
-            title={filter ? "Nothing in this group" : "No submissions yet"}
-          >
-            {filter
-              ? "Choose another group above."
-              : "The first submission will appear here as soon as it passes the free checks."}
-          </Empty>
-        ) : (
-          <Table
-            head={[
-              "Submission",
-              "Miner",
-              "Status",
-              "Run time",
-              "Gain",
-              "Outcome",
-              "Updated",
-            ]}
-            minWidth={1020}
-          >
-            {items.map((s) => (
-              <tr key={s.submission_id}>
-                <Td>
-                  <Link
-                    href={`/submissions/${s.submission_id}`}
-                    className="group block"
-                  >
-                    <span className="block font-medium text-text group-hover:underline">
-                      {s.method ?? s.trusted_fixture ?? s.lineage}
-                    </span>
-                    <span className="num mt-0.5 block font-mono text-[11.5px] text-faint">
-                      {s.submission_id}
-                    </span>
-                  </Link>
-                </Td>
-                <Td className="whitespace-nowrap">
-                  <Mono>{s.hotkey ?? "—"}</Mono>
-                </Td>
-                <Td>
-                  <StatePill state={s.state} label={s.state_label} />
-                  {s.current_stage && (
-                    <span className="mt-1.5 block text-[12px] leading-snug text-muted">
-                      {s.current_stage.progress_label ??
-                        `${STAGE_NAMES[s.current_stage.stage] ?? s.current_stage.stage} · ${s.current_stage.status}`}
-                    </span>
-                  )}
-                </Td>
-                <Td className="text-[13px]">
-                  <RunTimeCell run={s.run_time} />
-                </Td>
-                <Td className="num whitespace-nowrap font-mono text-[13px]">
-                  {s.bound_gain_ppm !== null ? (
-                    <span
-                      title={
-                        s.bound_gain_ppm <= BELOW_CHAMPION_PPM
-                          ? "It failed its first speed run, at the champion's own score, so the reading stopped there: no gain was measured"
-                          : "Gain over the champion's fixed score"
-                      }
-                    >
-                      {gain(s.bound_gain_ppm)}
-                    </span>
-                  ) : s.first_gain_ppm !== null ? (
-                    <span
-                      className="text-muted"
-                      title="First reading; the decision is not made yet"
-                    >
-                      ~{gain(s.first_gain_ppm)}
-                    </span>
-                  ) : (
-                    <span className="text-faint">—</span>
-                  )}
-                </Td>
-                <Td className="max-w-[320px] text-[13px] leading-snug text-muted">
-                  {s.outcome?.summary ? (
-                    <span className="line-clamp-3" title={s.outcome.summary}>
-                      {s.outcome.summary}
-                    </span>
-                  ) : (
-                    <span className="text-faint">in progress</span>
-                  )}
-                </Td>
-                <Td className="whitespace-nowrap text-[13px] text-muted">
-                  <TimeAgo at={s.updated_at} />
-                </Td>
-              </tr>
-            ))}
-          </Table>
-        )}
-      </Card>
+/* ------------------------------------------------------------------ champion */
 
-      <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Card
-          eyebrow="Rejected"
-          title="Why submissions were rejected"
-          subtitle="Every rejection names the rule it failed."
-        >
-          {data.rejection_reasons.length === 0 ? (
-            <p className="py-4 text-[14px] text-muted">No rejections yet.</p>
+function ChampionStrip({
+  data,
+  held,
+  slots,
+}: {
+  data: Dashboard;
+  held: number;
+  slots: number;
+}) {
+  const c = data.champion;
+  return (
+    <section
+      aria-label="Current champion"
+      className="grid gap-x-8 gap-y-5 rounded-[var(--radius-card)] bg-band px-6 py-5 text-on-band lg:grid-cols-[1.4fr_2fr] lg:items-end"
+      style={{ boxShadow: "var(--shadow)" }}
+    >
+      <div>
+        <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-on-band/60">
+          King #1 · current champion
+        </p>
+        <p className="font-display mt-2 text-[28px] leading-none">
+          Version {c.version}
+          <span className="ml-2 text-[17px] italic text-on-band/60">
+            {c.is_baseline ? "baseline" : "challenger"}
+          </span>
+        </p>
+        <p className="mt-2 text-[13px] leading-snug text-on-band/70">
+          {c.is_baseline ? (
+            "No miner holds the crown yet: beat this baseline to take it."
           ) : (
-            <ul className="divide-y divide-line">
-              {data.rejection_reasons.map((r) => (
-                <li key={r.code} className="flex gap-4 py-3.5">
-                  <span className="num w-10 shrink-0 font-mono text-[22px] leading-none text-danger">
-                    {r.count}
-                  </span>
-                  <div className="min-w-0">
-                    <Pill tone="danger">{r.code.replace(/_/g, " ")}</Pill>
-                    {r.example && (
-                      <p
-                        className="mt-1.5 line-clamp-3 text-[13px] leading-snug text-muted"
-                        title={r.example}
-                      >
-                        {r.example}
-                      </p>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <>
+              Held by <span className="font-mono text-on-band">{c.author}</span>
+            </>
           )}
-        </Card>
-
-        <Card
-          eyebrow="Miners"
-          title="Who is competing"
-          subtitle="Masked hotkeys, with each miner's record so far."
-        >
-          {data.miners.length === 0 ? (
-            <p className="py-4 text-[14px] text-muted">No miners yet.</p>
-          ) : (
-            <Table
-              head={["Miner", "Sent", "Won", "Rejected", "Best gain"]}
-              minWidth={400}
-            >
-              {data.miners.map((m) => (
-                <tr key={m.hotkey ?? "unknown"}>
-                  <Td className="whitespace-nowrap">
-                    <span className="inline-flex items-center gap-2">
-                      <Mono>{m.hotkey ?? "—"}</Mono>
-                      {(m.king_slots ?? (m.is_champion ? [1] : [])).map((s) => (
-                        <Pill key={s} tone="ok" dot>
-                          king #{s}
-                        </Pill>
-                      ))}
-                    </span>
-                  </Td>
-                  <Td className="num font-mono text-[13px]">{m.submissions}</Td>
-                  <Td className="num font-mono text-[13px] text-ok">
-                    {m.promoted}
-                  </Td>
-                  <Td className="num font-mono text-[13px] text-danger">
-                    {m.rejected}
-                  </Td>
-                  <Td className="num font-mono text-[13px]">
-                    {gain(m.best_bound_gain_ppm)}
-                  </Td>
-                </tr>
-              ))}
-            </Table>
-          )}
-        </Card>
+        </p>
       </div>
-      <section
-        id="workflow"
+      <div className="grid grid-cols-3 gap-4 border-t border-on-band/15 pt-4 lg:border-0 lg:pt-0">
+        <StripStat label="Capacity" value={rps(c.capacity_milli_rps)} />
+        <StripStat
+          label="Gain"
+          value={c.is_baseline ? "—" : gain(c.bound_gain_ppm)}
+          accent={!c.is_baseline}
+        />
+        <StripStat
+          label="King slots"
+          value={slots ? `${held} of ${slots}` : String(held)}
+        />
+      </div>
+    </section>
+  );
+}
+
+function StripStat({
+  label,
+  value,
+  accent,
+}: {
+  label: string;
+  value: string;
+  accent?: boolean;
+}) {
+  // "0.394 req/s": the number large, the unit small, on one line
+  const [num, ...unit] = value.split(" ");
+  return (
+    <div className="min-w-0">
+      <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-on-band/55">
+        {label}
+      </p>
+      <p
         className={clsx(
-          "scroll-mt-24 space-y-5",
-          steps.length === 0 && "hidden",
+          "num mt-1.5 whitespace-nowrap font-mono text-[18px] leading-none sm:text-[20px]",
+          accent && "text-accent",
         )}
       >
-        <Card
-          eyebrow="How a submission is judged"
-          title="The evaluation workflow"
-          subtitle="Every submission in the queue takes this path, in this order. The figures come from the rules the evaluator runs, not from this page."
-        >
-          <ol className="grid gap-px overflow-hidden rounded-[var(--radius-card)] border border-line bg-line md:grid-cols-2 xl:grid-cols-4">
-            {steps.map((w, i) => {
-              const here = running.filter((r) => stepOf(r) === w.key);
-              return (
-                <li
-                  key={w.key}
+        {num}
+        {unit.length > 0 && (
+          <span className="ml-1 text-[11px] text-on-band/60 sm:text-[13px]">
+            {unit.join(" ")}
+          </span>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ tabs */
+
+function TabBar({
+  active,
+  counts,
+}: {
+  active: Tab;
+  counts: Record<Tab, ReactNode>;
+}) {
+  return (
+    <nav
+      aria-label="Submissions"
+      className="-mx-5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:px-0"
+    >
+      <ul className="flex w-max min-w-full gap-1 border-b border-line">
+        {TABS.map((t) => {
+          const on = t === active;
+          return (
+            <li key={t}>
+              <Link
+                href={`/dashboard?tab=${t}`}
+                scroll={false}
+                aria-current={on ? "page" : undefined}
+                className={clsx(
+                  "relative flex items-center gap-2 whitespace-nowrap rounded-t-[var(--radius-sm)] px-3.5 pb-3 pt-2.5 text-[14px] font-medium transition-colors",
+                  on
+                    ? "text-text"
+                    : "text-muted hover:bg-surface-2/60 hover:text-text",
+                )}
+              >
+                {TAB_INFO[t].label}
+                <span
                   className={clsx(
-                    "relative bg-surface p-4",
-                    here.length > 0 && "bg-accent-quiet",
+                    "num min-w-[1.5rem] rounded-full px-1.5 py-0.5 text-center font-mono text-[11.5px] leading-none",
+                    on ? "bg-accent text-on-accent" : "bg-surface-2 text-muted",
                   )}
                 >
-                  <div className="flex items-baseline gap-2">
-                    <span className="num font-mono text-[12px] text-faint">
-                      {i + 1}
-                    </span>
-                    <span className="font-medium text-text">{w.name}</span>
-                    {here.length > 0 && (
-                      <Pill tone="accent" dot>
-                        {here.length} here now
-                      </Pill>
-                    )}
-                  </div>
-                  <p className="mt-1.5 text-[12.5px] leading-snug text-muted">
-                    {w.what}
-                  </p>
-                  <p className="num mt-2 font-mono text-[11px] uppercase tracking-[0.1em] text-faint">
-                    {w.when}
-                    {w.gpu_centi > 0 &&
-                      ` · ${(w.gpu_centi / 100).toFixed(2)} GPU-h`}
-                  </p>
-                </li>
-              );
-            })}
-          </ol>
-        </Card>
-      </section>
-    </div>
+                  {counts[t]}
+                </span>
+                {on && (
+                  <span
+                    aria-hidden
+                    className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-accent"
+                  />
+                )}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+/* ------------------------------------------------------------------ submissions */
+
+function stageText(s: Item) {
+  if (!s.current_stage) return null;
+  return (
+    s.current_stage.progress_label ??
+    `${STAGE_NAMES[s.current_stage.stage] ?? s.current_stage.stage} · ${s.current_stage.status}`
+  );
+}
+
+function GainValue({ s }: { s: Item }) {
+  if (s.bound_gain_ppm !== null)
+    return (
+      <span
+        title={
+          s.bound_gain_ppm <= BELOW_CHAMPION_PPM
+            ? "It failed its first speed run, at the champion's own score, so the reading stopped there: no gain was measured"
+            : "Gain over the champion's fixed score"
+        }
+      >
+        {gain(s.bound_gain_ppm)}
+      </span>
+    );
+  if (s.first_gain_ppm !== null)
+    return (
+      <span
+        className="text-muted"
+        title="First reading; the decision is not made yet"
+      >
+        ~{gain(s.first_gain_ppm)}
+      </span>
+    );
+  return <span className="text-faint">—</span>;
+}
+
+function Submissions({ items, empty }: { items: Item[]; empty: string }) {
+  if (items.length === 0)
+    return (
+      <div className="rounded-[var(--radius-card)] border border-dashed border-line-strong bg-surface/50 px-6 py-10 text-center text-[14px] text-muted">
+        {empty}
+      </div>
+    );
+  return (
+    <>
+      {/* phones: one card per submission */}
+      <ul className="space-y-3 md:hidden">
+        {items.map((s) => (
+          <li key={s.submission_id}>
+            <Link
+              href={`/submissions/${s.submission_id}`}
+              className="block rounded-[var(--radius-card)] border border-line bg-surface p-4 transition-colors hover:bg-bg"
+              style={{ boxShadow: "var(--shadow)" }}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <StatePill state={s.state} label={s.state_label} />
+                <span className="num shrink-0 font-mono text-[13px] text-text">
+                  <GainValue s={s} />
+                </span>
+              </div>
+              <p className="mt-2.5 line-clamp-3 text-[14.5px] font-medium leading-snug text-text">
+                {s.method ?? s.trusted_fixture ?? s.lineage}
+              </p>
+              {stageText(s) && (
+                <p className="mt-1.5 text-[12.5px] leading-snug text-muted">
+                  {stageText(s)}
+                </p>
+              )}
+              {s.outcome?.summary && (
+                <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-snug text-muted">
+                  {s.outcome.summary}
+                </p>
+              )}
+              <p className="num mt-3 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11.5px] text-faint">
+                <span>{s.hotkey ?? "—"}</span>
+                <span>
+                  {s.run_time
+                    ? `ran ${runSpan(s.run_time.seconds)}${s.run_time.running ? " so far" : ""}`
+                    : "not started"}
+                </span>
+                <span>
+                  <TimeAgo at={s.updated_at} />
+                </span>
+              </p>
+            </Link>
+          </li>
+        ))}
+      </ul>
+
+      {/* wider screens: the table */}
+      <div
+        className="hidden min-w-0 rounded-[var(--radius-card)] border border-line bg-surface px-6 pb-3 pt-2 md:block"
+        style={{ boxShadow: "var(--shadow)" }}
+      >
+        <Table
+          head={[
+            "Submission",
+            "Miner",
+            "Status",
+            "Run time",
+            "Gain",
+            "Updated",
+          ]}
+          minWidth={900}
+        >
+          {items.map((s) => (
+            <tr key={s.submission_id}>
+              <Td>
+                <Link
+                  href={`/submissions/${s.submission_id}`}
+                  className="group block"
+                >
+                  <span className="line-clamp-2 max-w-[360px] font-medium leading-snug text-text group-hover:underline">
+                    {s.method ?? s.trusted_fixture ?? s.lineage}
+                  </span>
+                  <span className="num mt-0.5 block font-mono text-[11.5px] text-faint">
+                    {s.submission_id}
+                  </span>
+                </Link>
+              </Td>
+              <Td className="whitespace-nowrap">
+                <Mono>{s.hotkey ?? "—"}</Mono>
+              </Td>
+              <Td>
+                <StatePill state={s.state} label={s.state_label} />
+                {(stageText(s) ?? s.outcome?.summary) && (
+                  <span
+                    className="mt-1.5 block max-w-[340px] text-[12.5px] leading-snug text-muted"
+                    title={s.outcome?.summary}
+                  >
+                    {stageText(s) ?? s.outcome?.summary}
+                  </span>
+                )}
+              </Td>
+              <Td className="text-[13px]">
+                <RunTimeCell run={s.run_time ?? null} />
+              </Td>
+              <Td className="num whitespace-nowrap font-mono text-[13px]">
+                <GainValue s={s} />
+              </Td>
+              <Td className="whitespace-nowrap text-[13px] text-muted">
+                <TimeAgo at={s.updated_at} />
+              </Td>
+            </tr>
+          ))}
+        </Table>
+      </div>
+    </>
   );
 }
 
@@ -777,5 +667,246 @@ function RunTimeCell({ run }: { run: RunTime }) {
         </span>
       ))}
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ queue */
+
+function QueueTab({
+  inQueue,
+  waitingList,
+}: {
+  inQueue: QueueItem[];
+  waitingList: QueueItem[];
+}) {
+  return (
+    <div className="grid items-start gap-5 lg:grid-cols-[1.6fr_1fr]">
+      <Card
+        eyebrow="Order of work"
+        title={
+          inQueue.length === 0
+            ? "The queue is empty"
+            : `${inQueue.length} in the queue`
+        }
+      >
+        {inQueue.length === 0 ? (
+          <p className="py-3 text-[14px] text-muted">
+            A new submission joins here when it passes the free checks.
+          </p>
+        ) : (
+          <ol className="divide-y divide-line">
+            {inQueue.map((it, i) => {
+              const onGpu = it.current_stage?.status === "leased";
+              return (
+                <li
+                  key={it.submission_id}
+                  className="flex items-start gap-4 py-3.5"
+                >
+                  <span className="num w-7 shrink-0 pt-0.5 font-mono text-[20px] leading-none text-accent-ink">
+                    {i + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/submissions/${it.submission_id}`}
+                        className="font-medium text-text hover:underline"
+                      >
+                        {it.lineage}
+                      </Link>
+                      {onGpu && (
+                        <Pill tone="accent" dot>
+                          on a GPU now
+                        </Pill>
+                      )}
+                    </div>
+                    <p className="num mt-0.5 font-mono text-[11.5px] text-faint">
+                      {it.hotkey ?? "—"} · admitted at{" "}
+                      {admissionKey(it.admission_key)}
+                    </p>
+                    {it.current_stage?.progress_label && (
+                      <p className="mt-1 text-[12.5px] leading-snug text-muted">
+                        {it.current_stage.progress_label}
+                      </p>
+                    )}
+                  </div>
+                  <div className="hidden shrink-0 sm:block">
+                    <StatePill state={it.state} label={it.state_label} />
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </Card>
+      <Card
+        eyebrow="Waiting list"
+        title="Free, waiting for capacity"
+        subtitle="When capacity frees up, the oldest waiting submission is invited to join the queue."
+      >
+        {waitingList.length === 0 ? (
+          <p className="py-3 text-[14px] text-muted">Nobody is waiting.</p>
+        ) : (
+          <ol className="divide-y divide-line">
+            {waitingList.map((it, i) => (
+              <li
+                key={it.submission_id}
+                className="flex items-center gap-3 py-3"
+              >
+                <span className="num w-6 shrink-0 font-mono text-[14px] text-faint">
+                  {i + 1}
+                </span>
+                <Link
+                  href={`/submissions/${it.submission_id}`}
+                  className="min-w-0 flex-1 truncate text-[14px] text-text hover:underline"
+                >
+                  {it.lineage}
+                </Link>
+                <StatePill state={it.state} label={it.state_label} />
+              </li>
+            ))}
+          </ol>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ kings, rejections, miners */
+
+function KingsTab({ data, kings }: { data: Dashboard; kings: King[] }) {
+  const c = data.champion;
+  const anyKing = kings.some((k) => k.author);
+  return (
+    <Card flush>
+      {!anyKing && (
+        <p className="border-b border-line px-6 pb-4 pt-2 text-[14px] text-muted">
+          No miner holds a king slot yet, so the whole miner allocation is
+          burned until a challenger beats the baseline.
+        </p>
+      )}
+      <div className="px-6 pb-3 pt-2">
+        <Table
+          head={["Slot", "King", "Version", "Share", "Status"]}
+          minWidth={420}
+        >
+          {kings.map((k) => (
+            <tr key={k.slot}>
+              <Td className="whitespace-nowrap font-mono text-[13px]">
+                King #{k.slot}
+              </Td>
+              <Td>
+                {k.author ? (
+                  <Mono>{k.author}</Mono>
+                ) : (
+                  <span className="text-muted">empty</span>
+                )}
+              </Td>
+              <Td className="num font-mono text-[13px]">{k.version ?? "—"}</Td>
+              <Td className="num font-mono text-[13px]">
+                {(k.share_bp / 100).toFixed(0)}%
+              </Td>
+              <Td>
+                <Pill
+                  tone={
+                    k.eligible
+                      ? "ok"
+                      : k.author || !kings[0]?.author
+                        ? "warn"
+                        : "neutral"
+                  }
+                >
+                  {k.eligible
+                    ? "earns"
+                    : k.author
+                      ? "ineligible · burned"
+                      : kings[0]?.author
+                        ? "empty · to King #1"
+                        : "empty · burned"}
+                </Pill>
+              </Td>
+            </tr>
+          ))}
+        </Table>
+      </div>
+      {c.measured_against_milli_rps ? (
+        <p className="border-t border-line px-6 py-4 text-[12.5px] leading-relaxed text-muted">
+          The champion&apos;s gain is{" "}
+          {(c.readings?.length ?? 0) > 1
+            ? `the average of ${c.readings!.map((r) => rps(r.reading_milli_rps)).join(" and ")}`
+            : rps(c.reading_milli_rps)}{" "}
+          against {rps(c.measured_against_milli_rps)}, the previous
+          champion&apos;s fixed score on{" "}
+          <span className="font-mono">{c.measured_on_worker}</span>. Each worker
+          measures capacity for itself, so its capacity above has a different
+          baseline.
+        </p>
+      ) : null}
+    </Card>
+  );
+}
+
+function RejectionReasons({
+  reasons,
+}: {
+  reasons: Dashboard["rejection_reasons"];
+}) {
+  if (reasons.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {reasons.map((r) => (
+        <li
+          key={r.code}
+          className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[13px]"
+          title={r.example ?? undefined}
+        >
+          <span className="num font-mono text-danger">{r.count}</span>
+          <span className="text-text">{r.code.replace(/_/g, " ")}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function MinersTab({ miners }: { miners: Dashboard["miners"] }) {
+  if (miners.length === 0)
+    return (
+      <div className="rounded-[var(--radius-card)] border border-dashed border-line-strong bg-surface/50 px-6 py-10 text-center text-[14px] text-muted">
+        No miners yet.
+      </div>
+    );
+  return (
+    <Card flush>
+      <div className="px-6 pb-3 pt-2">
+        <Table
+          head={["Miner", "Sent", "Won", "Rejected", "Best gain"]}
+          minWidth={420}
+        >
+          {miners.map((m) => (
+            <tr key={m.hotkey ?? "unknown"}>
+              <Td className="whitespace-nowrap">
+                <span className="inline-flex items-center gap-2">
+                  <Mono>{m.hotkey ?? "—"}</Mono>
+                  {(m.king_slots ?? (m.is_champion ? [1] : [])).map((s) => (
+                    <Pill key={s} tone="ok" dot>
+                      king #{s}
+                    </Pill>
+                  ))}
+                </span>
+              </Td>
+              <Td className="num font-mono text-[13px]">{m.submissions}</Td>
+              <Td className="num font-mono text-[13px] text-ok">
+                {m.promoted}
+              </Td>
+              <Td className="num font-mono text-[13px] text-danger">
+                {m.rejected}
+              </Td>
+              <Td className="num font-mono text-[13px]">
+                {gain(m.best_bound_gain_ppm)}
+              </Td>
+            </tr>
+          ))}
+        </Table>
+      </div>
+    </Card>
   );
 }
