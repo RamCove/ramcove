@@ -11,7 +11,7 @@ import { WHITEPAPER_PDF } from "@/lib/site";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsTabs } from "@/components/docs-tabs";
-import { evaluatesOnH100, type RunMeta } from "@/lib/run-mode";
+import { chainLabel, evaluatesOnH100, type RunMeta } from "@/lib/run-mode";
 import { apiGetOrNull } from "@/lib/server-api";
 
 export const metadata: Metadata = { title: "Docs" };
@@ -144,7 +144,9 @@ const FAILURES: [string, string, string][] = [
 ];
 
 export default async function DocsPage() {
-  const h100 = evaluatesOnH100(await apiGetOrNull<RunMeta>("/v1/meta"));
+  const meta = await apiGetOrNull<RunMeta>("/v1/meta");
+  const h100 = evaluatesOnH100(meta);
+  const chain = chainLabel(meta?.network, meta?.netuid);
   return (
     <div className="min-w-0 space-y-8">
       <DocsTabs active="guide" />
@@ -154,7 +156,19 @@ export default async function DocsPage() {
         lede="How miners submit and how validators set weights, both from the command line, and what each failure means. The full protocol specification and the runbooks live in the repository."
       />
 
-      {h100 ? (
+      {!chain.dev ? (
+        <Notice
+          tone="info"
+          title={`${h100 ? "Evaluated on H100, on " : "Running on "}${chain.long}`}
+        >
+          {h100
+            ? "Every submission is evaluated on the operator's H100 PCIe worker, and the scores on this site come from that GPU. "
+            : ""}
+          Hotkeys register on {chain.long}, and miners sign with their own
+          wallet hotkeys. Each evaluation&apos;s test seeds still come from the
+          dev beacon, labelled where they appear.
+        </Notice>
+      ) : h100 ? (
         <Notice tone="info" title="Evaluated on H100, on the RamCove dev chain">
           Every submission is evaluated on the operator&apos;s H100 PCIe
           worker, and the scores on this site come from that GPU. The chain
@@ -376,9 +390,11 @@ curl https://<operator host>:8788/v1/weights/signer`}
               status page
             </Link>
             ).{" "}
-            {h100
-              ? "Validators set weights on the dev chain here."
-              : "The demo's workers use the simulated provider, and its validators set weights on the dev chain."}
+            {!chain.dev
+              ? `On ${chain.long} the weight result is published as a proposal for now; validators submit it once weight setting is switched on.`
+              : h100
+                ? "Validators set weights on the dev chain here."
+                : "The demo's workers use the simulated provider, and its validators set weights on the dev chain."}
           </p>
         </Card>
 

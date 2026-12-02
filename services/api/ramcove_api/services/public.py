@@ -145,11 +145,22 @@ def run_summary(runs: list[tuple[str, dict]]) -> dict | None:
     }
 
 
-def run_mode_notice(simulated_chain: bool, gpu: dict) -> str:
-    """One sentence that says what runs where. The GPU side follows the enabled workers, not the env name:
-    a demo deployment can evaluate on a real H100 while its chain is still the dev chain."""
+CHAIN_NAMES = {"test": "the Bittensor test network", "finney": "Bittensor mainnet"}
+
+
+def run_mode_notice(
+    simulated_chain: bool, gpu: dict, network: str = "ramcove-devchain", netuid: int = 0
+) -> str:
+    """One sentence that says what runs where, from what is configured and enabled rather than a hand-kept
+    label: the chain from the network the API reads, the GPU side from the enabled workers."""
     if not simulated_chain:
-        return "Network mode: the services read the Bittensor chain."
+        where = f"subnet {netuid} of {CHAIN_NAMES.get(network, network)}"
+        if gpu["real"] and not gpu["simulated"]:
+            return (
+                f"Submissions are evaluated on H100 workers, and every score comes from that GPU. Hotkeys register "
+                f"on {where}, and miners sign with their own wallet hotkeys."
+            )
+        return f"Network mode: the services read {where}."
     if gpu["real"] and not gpu["simulated"]:
         return (
             "Submissions are evaluated on H100 workers, and every score comes from that GPU. The chain and the "
@@ -177,8 +188,11 @@ def meta(ctx: AppContext) -> dict:
         "simulated_chain": ctx.settings.simulated_chain,
         "chain_writes_enabled": ctx.settings.chain_writes_enabled,
         "demo_features": ctx.settings.demo_features,
+        "netuid": None if ctx.settings.simulated_chain else ctx.settings.netuid,
         "gpu_workers": gpu,
-        "notice": run_mode_notice(ctx.settings.simulated_chain, gpu),
+        "notice": run_mode_notice(
+            ctx.settings.simulated_chain, gpu, ctx.settings.network, ctx.settings.netuid
+        ),
     }
 
 
@@ -194,7 +208,9 @@ def overview(ctx: AppContext) -> dict:
         counts = dict(
             conn.execute(select(submissions.c.state, func.count()).group_by(submissions.c.state)).all()
         )
-        obs = conn.execute(select(chain_observations)).first()
+        obs = conn.execute(
+            select(chain_observations).where(chain_observations.c.network == ctx.settings.network)
+        ).first()
         kings, _ = king_slots_view(conn, ctx, profile.profile_id)
         history = [
             {
@@ -596,7 +612,9 @@ def validator_workspace(ctx: AppContext, hotkey: str) -> dict:
         if v is None:
             return {"validator": None}
         ws = conn.execute(select(workers).where(workers.c.validator == hotkey)).all()
-        obs = conn.execute(select(chain_observations)).first()
+        obs = conn.execute(
+            select(chain_observations).where(chain_observations.c.network == ctx.settings.network)
+        ).first()
         profile = ctx.profile(conn)
         champ = current_champion(conn, profile.profile_id)
         pend = conn.execute(
@@ -662,6 +680,7 @@ def validator_workspace(ctx: AppContext, hotkey: str) -> dict:
             "chain": None
             if not obs
             else {
+                "network": obs.network,
                 "finalized_number": obs.finalized_number,
                 "simulated": obs.simulated,
                 "observed_at": obs.observed_at,
@@ -683,7 +702,9 @@ def status_page(ctx: AppContext) -> dict:
     with tx(ctx.engine) as conn:
         profile = ctx.profile(conn)
         ws = conn.execute(select(workers)).all()
-        obs = conn.execute(select(chain_observations)).first()
+        obs = conn.execute(
+            select(chain_observations).where(chain_observations.c.network == ctx.settings.network)
+        ).first()
         inc = conn.execute(select(incidents).order_by(incidents.c.started_at.desc()).limit(20)).all()
         stuck = conn.execute(
             select(func.count())
@@ -707,6 +728,7 @@ def status_page(ctx: AppContext) -> dict:
             "chain": None
             if not obs
             else {
+                "network": obs.network,
                 "finalized_number": obs.finalized_number,
                 "simulated": obs.simulated,
                 "observed_at": obs.observed_at,
