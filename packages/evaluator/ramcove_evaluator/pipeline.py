@@ -33,7 +33,7 @@ from ramcove_protocol.scoring import (
 )
 
 from .bank import Bank, pack_outcomes, unpack_outcomes
-from .capacity import CONFIRM_RUNS, confirmed_capacity, reading_capacity
+from .capacity import CONFIRM_RUNS, CapacityResult, confirmed_capacity, reading_capacity
 from .loadgen import (
     CONFIRM_WINDOW_S,
     CTL_WINDOW_S,
@@ -101,6 +101,7 @@ CHAMPION_ANSWERS_CENTI = (
 SCREENING_ANSWERS_CENTI = (
     4  # only the 200 screening questions, when a new champion's other answers are reused
 )
+BASELINES_CENTI = 288  # only the tighter-budget score and P-ctl: the champion's own score is known
 CALIBRATION_CENTI = (
     576  # the champion's fixed score on one worker: search and confirmation, tight budget, P-ctl
 )
@@ -280,6 +281,8 @@ def screen(
         "simulated": _sim(params),
         "gpu_centi": SCREEN_CENTI,
         "checks": checks,
+        # private: if it is crowned, these become its screening answers for this bank
+        "candidate_answers": {"bank_id": bank.bank_id, "screening": pack_outcomes(cand_each)},
     }
 
 
@@ -372,24 +375,36 @@ def calibrate(
     bank: Bank,
     on_progress: Reporter | None = None,
     known_answers: dict | None = None,
+    known_score_rps: float | None = None,
 ) -> dict:
-    """The champion's fixed score on this worker: confirmed capacity at the full and the tighter cache budget,
-    and its short-request baseline, measured once, when the champion is crowned; plus its answers to the
-    current bank, which are refreshed when the bank rotates. ``known_answers``: the answers it gave in its own
-    evaluation (``{"bank_id", "offline"}``), reused for this bank instead of asking the questions again."""
+    """The champion's baselines on this worker: its score at the full and the tighter cache budget, its
+    short-request baseline and its answers to the current bank (refreshed when the bank rotates).
+
+    Only version 0, the tuned baseline, has its full-budget score measured here (a search confirmed by three
+    fresh runs): every later champion's score is the score it won with, final. ``known_score_rps`` is that
+    score; then the full-budget search is skipped, and only the baselines its own evaluation did not measure
+    are measured (the worker that judged a winner gets them from its winner checks and needs no calibration).
+    ``known_answers``: the answers it gave in its own evaluation (``{"bank_id", "offline"}``), reused for this
+    bank instead of asking the questions again."""
     seed = f"{bank.traffic_seed}:{seed}"
     known_offline = reusable_offline(known_answers, bank)
-    # the dashboard leaves the reused questions out of the time left
+    # the dashboard leaves the reused questions (and a skipped search) out of the time left
+    flags = {"answers_reused": 1} if known_offline else {}
+    cap_runs: dict = {}
+    if known_score_rps:
+        cap = CapacityResult(known_score_rps, 0, "winning_score", 0, ())
+        flags["score_known"] = 1
+    else:
+        send(on_progress, "champion_score", rate_milli_rps=int(base_rps * 1000), **flags)
+        cap, cap_runs = _fixed_score(
+            champion, base_rps, profile, seed, FULL_BUDGET_GIB, on_progress, "champion_score"
+        )
     send(
         on_progress,
-        "champion_score",
-        rate_milli_rps=int(base_rps * 1000),
-        **({"answers_reused": 1} if known_offline else {}),
+        "champion_tight_score",
+        rate_milli_rps=int((cap.capacity_rps or base_rps) * 800),
+        **flags,
     )
-    cap, cap_runs = _fixed_score(
-        champion, base_rps, profile, seed, FULL_BUDGET_GIB, on_progress, "champion_score"
-    )
-    send(on_progress, "champion_tight_score", rate_milli_rps=int((cap.capacity_rps or base_rps) * 800))
     # the smaller cache budget can only lower capacity, so search just below the full-budget score
     tight, _ = _fixed_score(
         champion,
@@ -417,7 +432,9 @@ def calibrate(
         },
         "answers": champion_answers(champion, bank, on_progress, known_offline),
         "answers_reused": bool(known_offline),
-        "under_load": _confirmation_accuracy(cap_runs),
+        "score_known": bool(known_score_rps),
+        # what it answered under load while its score was confirmed; a known score has no confirmation runs
+        **({"under_load": _confirmation_accuracy(cap_runs)} if cap_runs else {}),
         **(
             {}
             if _sim(champion)
@@ -427,7 +444,7 @@ def calibrate(
                 "start_peak_gpu_mib": champion.start_peak_mib,
             }
         ),
-        "gpu_centi": CALIBRATION_CENTI
+        "gpu_centi": (BASELINES_CENTI if known_score_rps else CALIBRATION_CENTI)
         + (SCREENING_ANSWERS_CENTI if known_offline else CHAMPION_ANSWERS_CENTI),
     }
 
@@ -680,7 +697,29 @@ def evaluate(
             resource_ceilings=not params.exceeds_memory_ceiling,
         )
         winner = not gates.failed()
+        load_correct, load_offered = accuracy_under_load([*reading_runs, soak_logs])
         extra = {
+            # what this stack becomes as champion: its winner checks measured the baselines a calibration
+            # would, under the same rules on the same worker, so its crowning needs no calibration
+            "as_champion": {
+                "tight_capacity_milli_rps": mem["tight_capacity_milli_rps"]["challenger"]
+                if mem.get("tight_measured")
+                else 0,
+                "pctl": {
+                    "rate_milli_rps": int(ctl_rate * 1000),
+                    "attainment_bp": ctl.attainment_bp,
+                    "errored_or_rejected": ctl.errored_or_rejected,
+                },
+                "under_load": {"correct": load_correct, "offered": load_offered},
+                **(
+                    {}
+                    if _sim(params)
+                    else {
+                        "kv_tokens": params.kv_tokens,
+                        "peak_gpu_mib": getattr(params, "peak_seen_mib", None),
+                    }
+                ),
+            },
             "band_attainment_reasons": band_reasons,
             "accuracy_under_load": {**acc_detail, "passed": acc_ok, "reasons": acc_reasons},
             "memory_evidence": mem,

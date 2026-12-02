@@ -46,6 +46,8 @@ def execute(
                 bank=bank,
                 on_progress=on_progress,
                 known_answers=payload.get("known_answers"),
+                # a crowned champion's winning score is final: its calibration does not measure it again
+                known_score_rps=(payload.get("known_score_milli_rps") or 0) / 1000 or None,
             )
         candidate = _params(provider.resolve_stack(fetch_artifact(payload["artifact_sha256"])))
         calibration = payload.get("calibration") or {}
