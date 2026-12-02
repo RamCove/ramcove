@@ -1,6 +1,7 @@
 # ADR 0009 — One evaluation per submission against the champion's fixed score
 
-**Status:** accepted, 2026-09-22.
+**Status:** accepted, 2026-09-22. Amended by ADR 0016: a champion's score is the score it won with; only the
+tuned baseline is measured on its own.
 
 **Context.** Each promotion used to need a triage evaluation, five paired confirmation blocks and a human
 review: about 62 GPU-hours booked per admission and up to ten working days of review. The champion was

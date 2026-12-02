@@ -74,10 +74,19 @@ bank (section 2.8).
 
 ### 2.6 The champion's fixed score
 
-When a champion is crowned, each worker measures it once and keeps the result: full-budget capacity (a
-search from the champion's known capacity, confirmed by three fresh runs), tighter-budget capacity, and the
-short-request (P-ctl) baseline. It is not measured again until the next champion or a new profile version.
-It is kept per worker because physical GPUs differ slightly. An emergency rollback restores a stack that was
+A champion's score is **the score it won with**: the previous champion's score times one plus its bound
+gain, published when it is crowned and never measured again. Its evaluation already compared it with the
+previous champion on the same worker under the same rules, and measuring the same stack again only gives
+another noisy sample. Its winner checks measured the other baselines a worker needs on that same worker:
+the tighter-budget capacity (the memory-evidence reading), the short-request (P-ctl) result, accuracy under
+load, and its answers to the bank. The worker that judged it keeps them as the champion's, so a promotion
+needs no calibration and the queue goes on at once.
+
+Only version 0, the tuned baseline, has no winning score: each worker measures it once when the profile
+version starts (a search confirmed by three fresh runs, then the tighter budget and P-ctl). A worker that
+lacks a champion's baselines (another worker, or a champion whose winner checks never ran) measures only
+those baselines and keeps the published score; the score is never searched
+again. Workers of one profile run the same GPU model, so one published score holds on each. An emergency rollback restores a stack that was
 measured before: each worker that calibrated it under the same profile gets that calibration back, so the
 queue goes on at once; only a worker that never measured it calibrates it. A calibration still measuring the
 suspended champion is cancelled, and its worker stops it at its next progress report. *Where: `ramcove_evaluator.pipeline.calibrate`,
@@ -117,8 +126,8 @@ questions. After a bank rotation the questions differ, so it answers the new ban
 ### 3.1 Qualified serving capacity
 
 The highest offered request rate (open-loop Poisson arrivals) at which runs pass the per-run gates, with
-the pooled gates passing across them. For the champion's fixed score it is confirmed by three fresh runs;
-for a challenger it is one reading.
+the pooled gates passing across them. For a challenger it is one reading (two in the undecided band); a
+champion keeps the score it won with. Only the tuned baseline's score is confirmed by three fresh runs.
 
 - **Per-run gates:** ≥ 95% of *offered* requests qualified; ≤ 0.5% errored, rejected or past deadline; no
   upward drift in time-to-first-token between the second and last quarter (ignored below the base TTFT
@@ -228,8 +237,8 @@ submission with a changed artifact and fresh tests; readings are never pooled ac
 
 ## 7. Evaluation and weights
 
-- Evaluation is operator-run. The operator's workers evaluate every submission, and every worker keeps its
-  own fixed score of the champion. Workers run by one party are **parallel**, not independent.
+- Evaluation is operator-run. The operator's workers evaluate every submission against the champion's one
+  published score (the score it won with). Workers run by one party are **parallel**, not independent.
 - Every tempo the controller signs a weight document from the latest weight plan: the share of the miner
   allocation per hotkey, the burn hotkey, the chain and netuid, and a validity window of two tempos.
   `GET /v1/weights/latest` serves it only to validators: each read is signed with the validator's hotkey

@@ -31,7 +31,7 @@ profile `ramcove-p1-h100pcie-qwen38-27b-fp8@1.2.0` that ships in this repository
                                                                                                   promotion
                                                                                            in admission order;
                                                                                       champion code published;
-                                                                                    fixed score measured again
+                                                                         its winning score is final
 ```
 
 ## Why it is shaped like this
@@ -39,11 +39,14 @@ profile `ramcove-p1-h100pcie-qwen38-27b-fp8@1.2.0` that ships in this repository
 A capacity measurement is noisy, and every attempt spends the operator's GPU time, so the design has to
 answer two questions at once: *is this change real?* and *is this measurement trustworthy?*
 
-- **The champion is measured once, not against every challenger.** Measuring both sides for every
-  submission would double the GPU bill and add the champion's noise to the challenger's. Instead each
-  worker measures the champion once, when it is crowned, and every challenger on that worker is compared
-  with that one fixed number. Every worker runs the same frozen profile on the same GPU type, so a
-  challenger measured later faces the same conditions.
+- **The champion is not measured against every challenger.** Measuring both sides for every submission
+  would double the GPU bill and add the champion's noise to the challenger's. Instead a champion keeps the
+  score it won with, measured in its own evaluation against the previous champion on the same GPU under
+  the same rules, and every challenger is compared with that one published number. It is never measured
+  again: another measurement of the same stack is only another noisy sample, and a score that moved after
+  the crown would be impossible to follow. Only version 0, the tuned baseline, is measured on its own, once.
+  Every worker runs the same frozen profile on the same GPU type, so a challenger measured later faces the
+  same conditions.
 - **Quality comes before capacity.** A stack that serves more requests by answering them worse is not an
   improvement. Quality is cheap to check and it ends the evaluation before any capacity time is spent.
 - **One evaluation decides.** There is no confirmation block and no rebase: a challenger is measured once
@@ -144,7 +147,8 @@ Only a winning reading gets here. Each check answers a question the reading alon
 - **Pooled band attainment (90%)** — the reading could pass overall while failing long contexts. This
   pools every passing run and checks each context band separately.
 - **Accuracy under load** — the answers given while the load ran, pooled over the passing runs and the
-  soak, against what the champion answered during the three confirmation runs behind its fixed score. An
+  soak, against what the champion answered under load when its score was measured (its own winner checks;
+  for the baseline, its three confirmation runs). An
   answer that never arrived counts as wrong, so dropping the hard questions does not help. The soak is
   what makes this sample large enough to bound: an eight-minute run is not.
 - **Memory evidence** — the same reading again at a **25% smaller cache budget** (the profile's 40 GiB
@@ -190,7 +194,7 @@ and losing it changes nothing but the page. The vocabulary is in
 | One evaluation (quality, check, reading) | 2.24 | the submission's booking |
 | **Booked per admission** | **2.41** | the queue's two-week capacity |
 | Winner checks | 3.57 | the reserve |
-| A new champion's fixed score, per worker | 6.51 | the reserve |
+| A new champion's missing baselines, at most (none when its winner checks ran) | 6.51 | the reserve |
 
 The reserve is 20% of each worker's week, published with the queue. All of it is the operator's GPU time:
 miners pay no submission fee.
