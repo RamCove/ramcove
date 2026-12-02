@@ -311,6 +311,7 @@ function ChampionPanel({ data }: { data: Overview }) {
               Math.round(((h.capacity_milli_rps ?? 0) / peak) * 100),
             );
             const current = h.status === "current";
+            const rolledBack = h.status === "rolled_back";
             return (
               <li key={h.version}>
                 <div className="flex items-baseline justify-between gap-3 text-[13px]">
@@ -319,6 +320,11 @@ function ChampionPanel({ data }: { data: Overview }) {
                     <span className="ml-2 font-mono text-[12px] text-faint">
                       {h.author ?? "baseline"}
                     </span>
+                    {rolledBack && (
+                      <span className="ml-2 text-[11.5px] text-warn">
+                        rolled back
+                      </span>
+                    )}
                   </span>
                   <span className="num font-mono text-[12.5px] text-muted">
                     {rps(h.capacity_milli_rps)}

@@ -178,7 +178,7 @@ export function StatePill({ state, label }: { state: string; label?: string }) {
             "expired_unregistered",
           ].includes(state)
         ? "danger"
-        : ["operator_failed", "withdrawn"].includes(state)
+        : ["operator_failed", "withdrawn", "rolled_back"].includes(state)
           ? "warn"
           : [
                 "in_review",
