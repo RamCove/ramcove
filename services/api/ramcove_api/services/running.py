@@ -86,7 +86,8 @@ PLANS: dict[str, list[dict[str, Any]]] = {
         {
             "key": "reading",
             "name": "Capacity reading",
-            "what": "The request rate steps up from the champion's score until a run misses the speed rule.",
+            "what": "The request rate steps up from the champion's score until a run misses the speed rule; "
+            "if the first run misses, one run a step below measures how far below it is.",
         },
         {
             "key": "winner_checks",

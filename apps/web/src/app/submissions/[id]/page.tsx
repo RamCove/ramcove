@@ -349,9 +349,10 @@ export default async function SubmissionPage({
                 <p className="mt-3 text-[12px] leading-relaxed text-muted">
                   &ldquo;Below the champion&rdquo;: a reading starts at the
                   champion&apos;s own score. When the first 8-minute run there
-                  fails the speed rule, the reading stops, so no rate and no
-                  gain are measured. It does not mean the challenger served
-                  nothing.
+                  fails the speed rule, one more run is made a step (
+                  {gain(v.grid_step_ppm ?? 30000, 0).replace("+", "")}) below.
+                  When that run fails too, no rate and no gain are measured. It
+                  does not mean the challenger served nothing.
                 </p>
               )}
               <p className="mt-3 text-[12px] leading-relaxed text-muted">

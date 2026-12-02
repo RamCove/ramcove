@@ -16,9 +16,9 @@ export function usd(cents: number | null | undefined): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-/** The gain stored when a challenger fails its first speed run, at the champion's own score: the reading
- *  stops there with no rate to compare, so the challenger is recorded as 0 req/s (-100%). It means "below
- *  the champion", not "serves nothing". */
+/** The gain stored when a challenger fails its first speed run, at the champion's own score, and the one
+ *  run a step below as well: no rate is measured, so the challenger is recorded as 0 req/s (-100%). It
+ *  means "below the champion", not "serves nothing". (Passing the step below gives a measured gain, ~-3%.) */
 export const BELOW_CHAMPION_PPM = -1_000_000;
 
 /** parts-per-million gain -> "+12.4%" (or "below champion", see BELOW_CHAMPION_PPM) */

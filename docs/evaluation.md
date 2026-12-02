@@ -101,7 +101,9 @@ questions afterwards and check the grading.
 ### 5. Capacity reading — 8-minute runs, 0.36 GPU-h each
 
 A reading starts at the champion's fixed score and steps up **3%** after every run that passes, up to 60%
-above the fixed score. Each run is an 8-minute window of open-loop Poisson traffic with two one-minute
+above the fixed score. If the first run, at the fixed score, fails, one more run is made one step (3%)
+below it: a pass there gives a measured score about 3% below the champion; a failure is recorded as
+"below champion", with no rate. Each run is an 8-minute window of open-loop Poisson traffic with two one-minute
 bursts, then up to 90 seconds of drain. A run passes when:
 
 - at least **95%** of offered requests are qualified (every scheduled request counts, including those

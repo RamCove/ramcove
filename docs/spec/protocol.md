@@ -126,7 +126,9 @@ Rates are `base × (1 + step)^k` for integer `k` in a finite range. Confirmed ca
 three grid steps, bisect, then confirm three fresh runs at one step below the edge, then further steps down
 until a level passes. No pass at the lowest rate ⇒ `below_grid`; a pass at the ceiling ⇒ `at_grid_ceiling`
 (conservative). A challenger's reading uses the grid built on the champion's fixed score: it starts at
-`k = 0` and steps up while each run passes; a failure at `k = 0` means it did not reach the score. It is
+`k = 0` and steps up while each run passes. A failure at `k = 0` is followed by one run at `k = −1`: a pass
+gives a measured negative gain (`below_champion_measured`); a failure there means it did not reach the
+score (`below_champion`, no rate). It is
 not cut short, because a winner's gain may later be set against a newer champion by arithmetic.
 *Where: `ramcove_evaluator.capacity`.*
 
