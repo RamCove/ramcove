@@ -166,7 +166,10 @@ def test_a_calibration_reports_every_run_and_shows_as_running(ctx):
     def report(event: dict) -> None:
         seen.append(event)
         queue.progress(ctx, "w-op-1", payload["job_id"], event)
-        if event["step"] == "champion_score" and event.get("run") == 1:
+        first_run = event["step"] == "champion_score" and event.get("run") == 1
+        # the first attempt's run 1 only: a calibration that confirms nothing searches again from a quarter
+        # lower, and that retry's run 1 is at 0.375 req/s (the dev beacon's seed follows the clock)
+        if first_run and not any(e["step"] == "champion_score" and e.get("run") == 1 for e in seen[:-1]):
             row = next(r for r in public.dashboard(ctx)["running"] if r.get("kind") == "calibration")
             assert row["current_stage"]["progress_label"] == (
                 "Measuring the champion's fixed score: run 1 at 0.500 req/s (8-minute reading window)"
