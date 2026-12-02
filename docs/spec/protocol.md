@@ -77,7 +77,10 @@ bank (section 2.8).
 When a champion is crowned, each worker measures it once and keeps the result: full-budget capacity (a
 search from the champion's known capacity, confirmed by three fresh runs), tighter-budget capacity, and the
 short-request (P-ctl) baseline. It is not measured again until the next champion or a new profile version.
-It is kept per worker because physical GPUs differ slightly. *Where: `ramcove_evaluator.pipeline.calibrate`,
+It is kept per worker because physical GPUs differ slightly. An emergency rollback restores a stack that was
+measured before: each worker that calibrated it under the same profile gets that calibration back, so the
+queue goes on at once; only a worker that never measured it calibrates it. A calibration still measuring the
+suspended champion is cancelled, and its worker stops it at its next progress report. *Where: `ramcove_evaluator.pipeline.calibrate`,
 `ramcove_api.services.queue`.*
 
 ### 2.7 One evaluation
