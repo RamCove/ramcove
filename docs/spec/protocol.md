@@ -103,7 +103,10 @@ seed is an HMAC of the operator's secret with the profile and the week number. T
 recorded in the public audit log a day before the week starts; jobs in the week receive the week's seed,
 never the secret; the seed is published when the week ends, so anyone can rebuild the bank and check the
 fingerprint. The champion answers each bank once per worker, and every evaluation in the week compares the
-challenger's answers with those. Each reading's traffic mixes the bank's scripts with its own beacon seed.
+challenger's answers with those. A newly crowned champion already answered the week's 4,000 quality
+questions in its own evaluation (the same artifact, questions and answer seed, under the same profile): its
+calibration reuses those answers, kept privately with that evaluation, and asks only the 200 screening
+questions. After a bank rotation the questions differ, so it answers the new bank in full. Each reading's traffic mixes the bank's scripts with its own beacon seed.
 *Where: `ramcove_protocol.bank`, `ramcove_evaluator.bank`, `ramcove_api.services.banks`.*
 
 ## 3. Measurement
