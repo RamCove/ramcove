@@ -285,22 +285,27 @@ uv run ramcove-miner champion-code --out champion/
 uv run ramcove-miner pack --patch patch.diff --manifest manifest.json
 
 # the free checks: your code is not run
-uv run ramcove-miner preflight --artifact artifact.tar.gz --key-uri //Dev
+uv run ramcove-miner preflight --artifact artifact.tar.gz \\
+  --wallet my_wallet --hotkey my_hotkey
 
 # free checks, then join the queue (free; needs a registered hotkey)
-uv run ramcove-miner submit --artifact artifact.tar.gz --key-uri //Dev
+uv run ramcove-miner submit --artifact artifact.tar.gz \\
+  --wallet my_wallet --hotkey my_hotkey
 
 # follow a submission
 uv run ramcove-miner status --submission sub_...
 
 # withdraw one, free, to send a changed artifact instead
-uv run ramcove-miner withdraw --submission sub_... --key-uri //Dev`}
+uv run ramcove-miner withdraw --submission sub_... \\
+  --wallet my_wallet --hotkey my_hotkey`}
             </pre>
           </div>
           <p className="mt-4 text-[12.5px] leading-relaxed text-faint">
-            On the dev chain <Mono>--key-uri</Mono> takes a development key;
-            in network mode the tool signs with your wallet&apos;s hotkey. It
-            talks to the API given by <Mono>--api</Mono> (default{" "}
+            The tool signs with your Bittensor wallet&apos;s hotkey (
+            <Mono>--wallet</Mono>, <Mono>--hotkey</Mono>, read from{" "}
+            <Mono>~/.bittensor/wallets</Mono>); it never reads the coldkey. On
+            the dev chain <Mono>--key-uri</Mono> also takes a development key.
+            It talks to the API given by <Mono>--api</Mono> (default{" "}
             <Mono>http://127.0.0.1:8787</Mono>). Submissions go through the
             command line, never the website; to try one end to end, run the
             stack locally with <Mono>make dev</Mono>.

@@ -102,3 +102,38 @@ def test_withdraw_frees_the_hotkey_for_a_changed_artifact(miner, capsys):
     assert re.search(rf"{sub}\s+withdrawn", capsys.readouterr().out)
     second = preflight(capsys, changed)
     assert second["ok"] and second["submission_id"] != sub, second
+
+
+def test_the_tool_signs_with_a_wallet_hotkey(tmp_path, monkeypatch, capsys):
+    from tests.unit.test_miner_wallet import write_hotkey
+
+    ctx = make_ctx(tmp_path)
+    app = create_app(ctx)
+    monkeypatch.setattr(miner_cli, "_api", lambda base: TestClient(app))
+    kp = write_hotkey(tmp_path / "wallets", "mywallet", "hk_1")
+    with tx(ctx.engine) as conn:
+        profile = ctx.profile(conn)
+    manifest = {
+        "schema": "ramcove.manifest/1",
+        "profile_id": profile.profile_id,
+        "profile_version": profile.version,
+        "hotkey": kp.ss58_address,
+        "lineage": "wallet-test",
+        "parent_champion_version": 0,
+        "method": "A one-line change signed with a wallet hotkey.",
+        "mechanism": "allocation",
+        "license": "Apache-2.0",
+    }
+    (tmp_path / "m.json").write_text(json.dumps(manifest))
+    (tmp_path / "p.diff").write_text(patch("WALLET = 1"))
+    out = str(tmp_path / "a.tar.gz")
+    pack = ["pack", "--patch", str(tmp_path / "p.diff"), "--manifest", str(tmp_path / "m.json"), "--out", out]
+    assert miner_cli.main(pack) == 0
+    signer = ["--wallet", "mywallet", "--hotkey", "hk_1", "--wallet-path", str(tmp_path / "wallets")]
+    capsys.readouterr()
+    assert miner_cli.main(["preflight", "--artifact", out, *signer]) == 0
+    res = json.loads(capsys.readouterr().out)
+    assert res["ok"] and res["submission_id"], res
+    # no signer at all is a clear error, not a crash
+    assert miner_cli.main(["preflight", "--artifact", out]) == 1
+    assert "--wallet" in capsys.readouterr().err

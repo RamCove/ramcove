@@ -1,14 +1,14 @@
 """RamCove miner command line.
 
     ramcove-miner pack     --patch patch.diff --manifest manifest.json --out artifact.tar.gz
-    ramcove-miner preflight --artifact artifact.tar.gz --key-uri //Dev
-    ramcove-miner submit   --artifact artifact.tar.gz --key-uri //Dev      # free checks, then join the queue
+    ramcove-miner preflight --artifact artifact.tar.gz --wallet my_wallet --hotkey my_hotkey
+    ramcove-miner submit   --artifact artifact.tar.gz --wallet my_wallet --hotkey my_hotkey  # then the queue
     ramcove-miner status   --submission sub_...
-    ramcove-miner withdraw --submission sub_... --key-uri //Dev --reason "..."
+    ramcove-miner withdraw --submission sub_... --wallet my_wallet --hotkey my_hotkey --reason "..."
     ramcove-miner champion-code --out champion/             # the champion's patches, to build on
 
-The key URI form is for local development keys. A production signer is not included in this build, so
-``--key-uri`` is refused unless the API reports a simulated network.
+Sign with a Bittensor wallet hotkey (``--wallet``/``--hotkey``, read from ``~/.bittensor/wallets`` or
+``--wallet-path``). ``--key-uri`` takes a development key and is refused unless the API reports the dev chain.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import httpx
 from substrateinterface import Keypair
 
 from .artifact import pack, sign_artifact
+from .wallet import WalletError, load_hotkey
 
 DEFAULT_API = "http://127.0.0.1:8787"
 
@@ -63,17 +64,33 @@ def _session(client: httpx.Client, keypair: Keypair, network: str) -> None:
     _check(client.post("/v1/auth/verify", json={"nonce": ch["nonce"], "signature": sig}))
 
 
-def _keypair(uri: str, meta: dict) -> Keypair:
+def _keypair(args: argparse.Namespace, meta: dict) -> Keypair:
+    if getattr(args, "wallet", None):
+        try:
+            return load_hotkey(args.wallet, args.hotkey or "default", args.wallet_path)
+        except WalletError as e:
+            raise CliError(str(e)) from None
+    if not getattr(args, "key_uri", None):
+        raise CliError("sign with --wallet NAME --hotkey NAME (or --key-uri on the dev chain)")
     if not meta.get("simulated_chain"):
-        raise CliError("--key-uri is a development key. Use a wallet signer for a real network.")
-    return Keypair.create_from_uri(uri)
+        raise CliError("--key-uri is a development key. Sign with --wallet and --hotkey on a real network.")
+    return Keypair.create_from_uri(args.key_uri)
+
+
+def _add_signer(sp: argparse.ArgumentParser) -> None:
+    sp.add_argument("--wallet", help="Bittensor wallet name (its hotkey signs; the coldkey is never read)")
+    sp.add_argument("--hotkey", help="hotkey name within the wallet (default: default)")
+    sp.add_argument(
+        "--wallet-path", help="wallet directory (default: $BT_WALLET_PATH or ~/.bittensor/wallets)"
+    )
+    sp.add_argument("--key-uri", help="a development key such as //Dev (dev chain only)")
 
 
 def cmd_preflight(args: argparse.Namespace) -> int:
     data = Path(args.artifact).read_bytes()
     with _api(args.api) as client:
         meta = _check(client.get("/v1/meta"))
-        kp = _keypair(args.key_uri, meta)
+        kp = _keypair(args, meta)
         _session(client, kp, meta["network"])
         profile = _check(client.get("/v1/profile"))["profile"]
         sig = sign_artifact(kp, data, meta["network"], profile["profile_id"], profile["version"])
@@ -90,7 +107,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
     data = Path(args.artifact).read_bytes()
     with _api(args.api) as client:
         meta = _check(client.get("/v1/meta"))
-        kp = _keypair(args.key_uri, meta)
+        kp = _keypair(args, meta)
         _session(client, kp, meta["network"])
         profile = _check(client.get("/v1/profile"))["profile"]
         sig = sign_artifact(kp, data, meta["network"], profile["profile_id"], profile["version"])
@@ -124,8 +141,8 @@ def cmd_submit(args: argparse.Namespace) -> int:
 def cmd_status(args: argparse.Namespace) -> int:
     with _api(args.api) as client:
         meta = _check(client.get("/v1/meta"))
-        if args.key_uri:
-            _session(client, _keypair(args.key_uri, meta), meta["network"])
+        if args.key_uri or args.wallet:
+            _session(client, _keypair(args, meta), meta["network"])
         r = _check(client.get(f"/v1/submissions/{args.submission}"))
     print(f"{r['submission_id']}  {r['state_label']}")
     if r.get("outcome", {}).get("summary"):
@@ -149,7 +166,7 @@ def cmd_withdraw(args: argparse.Namespace) -> int:
     the hotkey can submit a changed artifact (one active submission per hotkey and per lineage)."""
     with _api(args.api) as client:
         meta = _check(client.get("/v1/meta"))
-        _session(client, _keypair(args.key_uri, meta), meta["network"])
+        _session(client, _keypair(args, meta), meta["network"])
         _check(client.post(f"/v1/miner/submissions/{args.submission}/withdraw", json={"reason": args.reason}))
     print(f"{args.submission}  withdrawn")
     return 0
@@ -209,22 +226,22 @@ def main(argv: list[str] | None = None) -> int:
 
     sp = sub.add_parser("preflight", help="run the free checks")
     sp.add_argument("--artifact", required=True)
-    sp.add_argument("--key-uri", required=True)
+    _add_signer(sp)
     sp.set_defaults(fn=cmd_preflight)
 
     sp = sub.add_parser("submit", help="free checks, then join the queue (free)")
     sp.add_argument("--artifact", required=True)
-    sp.add_argument("--key-uri", required=True)
+    _add_signer(sp)
     sp.set_defaults(fn=cmd_submit)
 
     sp = sub.add_parser("status", help="show a submission")
     sp.add_argument("--submission", required=True)
-    sp.add_argument("--key-uri")
+    _add_signer(sp)
     sp.set_defaults(fn=cmd_status)
 
     sp = sub.add_parser("withdraw", help="withdraw a submission (free; frees the hotkey and lineage)")
     sp.add_argument("--submission", required=True)
-    sp.add_argument("--key-uri", required=True)
+    _add_signer(sp)
     sp.add_argument("--reason", default="withdrawn by the miner")
     sp.set_defaults(fn=cmd_withdraw)
 
