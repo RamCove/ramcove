@@ -50,6 +50,7 @@ type View = {
   first_gain_ppm: number | null;
   bound_gain_ppm: number | null;
   margin_ppm: number;
+  grid_step_ppm?: number;
   clear_win_ppm: number;
   outcome: { code: string | null; summary: string | null };
   method: string | null;
@@ -217,9 +218,9 @@ export default async function SubmissionPage({
       {v.state === "ready_for_promotion" &&
         v.blocking_submissions.length > 0 && (
           <Notice tone="info" title="Cleared, waiting for earlier admissions">
-            {v.blocking_submissions.length} earlier submission(s) still
-            hold priority. Promotion follows admission order, so finishing first
-            does not move you ahead.
+            {v.blocking_submissions.length} earlier submission(s) still hold
+            priority. Promotion follows admission order, so finishing first does
+            not move you ahead.
           </Notice>
         )}
 
@@ -317,7 +318,6 @@ export default async function SubmissionPage({
                   "Champion (fixed)",
                   "Gain",
                   "Worker",
-                  "Seed round",
                 ]}
               >
                 {measured.map((c, i) => {
@@ -341,12 +341,6 @@ export default async function SubmissionPage({
                           : gain(ratio)}
                       </Td>
                       <Td>{c.worker}</Td>
-                      <Td className="num">
-                        {c.beacon_round}{" "}
-                        {c.beacon_simulated && (
-                          <SimulatedTag what="dev beacon" />
-                        )}
-                      </Td>
                     </tr>
                   );
                 })}
@@ -361,42 +355,48 @@ export default async function SubmissionPage({
                 </p>
               )}
               <p className="mt-3 text-[12px] leading-relaxed text-muted">
-                Each reading generates fresh tests from a beacon round fixed in
-                advance and finds the highest request rate the challenger
-                sustains within the latency and quality limits. The
-                champion&apos;s score was measured once, when it was crowned,
-                and is not measured again.
+                Each reading runs fresh test traffic and finds the highest
+                request rate the challenger sustains within the latency and
+                quality limits. The champion&apos;s score was measured once,
+                when it was crowned, and is not measured again.
               </p>
             </Card>
           )}
 
-          {v.reports.length > 0 && (
+          {v.reports.some((r) => r.body) && (
             <Card
-              title="Evidence"
-              subtitle="Signed reports. Private source is never published."
+              title="Signed reports"
+              subtitle="What the worker measured, signed with its key. The hash identifies the exact report."
             >
-              {v.reports.map((r) => (
-                <details
-                  key={r.id}
-                  className="border-b border-line py-2 last:border-0"
-                >
-                  <summary className="cursor-pointer text-[13px] text-text">
-                    {STAGE_TITLE[r.kind] ?? r.kind} ·{" "}
-                    <Mono>{shortHash(r.hash)}</Mono>{" "}
-                    {r.simulated && <SimulatedTag />}
-                  </summary>
-                  {r.body ? (
-                    <pre className="mt-2 max-h-96 overflow-auto rounded-[var(--radius-sm)] border border-line bg-surface-2 p-3 font-mono text-[11px] leading-relaxed text-muted">
-                      {JSON.stringify(r.body, null, 2)}
-                    </pre>
-                  ) : (
-                    <p className="mt-2 text-[12px] text-muted">
-                      This report is visible to the author, reviewers and the
-                      operator.
+              {v.reports
+                .filter((r) => r.body)
+                .map((r) => (
+                  <div
+                    key={r.id}
+                    className="border-b border-line py-3 first:pt-0 last:border-0 last:pb-0"
+                  >
+                    <p className="text-[13px] font-medium text-text">
+                      {STAGE_TITLE[r.kind] ?? r.kind}{" "}
+                      <span className="font-normal text-faint">
+                        · <Mono>{shortHash(r.hash)}</Mono>
+                      </span>
                     </p>
-                  )}
-                </details>
-              ))}
+                    {r.kind === "full" && (
+                      <ReportSummary
+                        body={r.body as FullReport}
+                        gridStepPpm={v.grid_step_ppm ?? 30000}
+                      />
+                    )}
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-[12.5px] text-muted hover:text-text">
+                        The signed report (JSON)
+                      </summary>
+                      <pre className="mt-2 max-h-96 overflow-auto rounded-[var(--radius-sm)] border border-line bg-surface-2 p-3 font-mono text-[11px] leading-relaxed text-muted">
+                        {JSON.stringify(r.body, null, 2)}
+                      </pre>
+                    </details>
+                  </div>
+                ))}
             </Card>
           )}
 
@@ -497,8 +497,12 @@ export default async function SubmissionPage({
                       : "—",
                   ],
                   ["Current champion", `v${v.current_champion_version}`],
-                  ["Method", v.method ?? "—"],
-                  ["Mechanism", v.mechanism?.replace(/_/g, " ") ?? "—"],
+                  ...(v.method
+                    ? ([
+                        ["Method", v.method],
+                        ["Mechanism", v.mechanism?.replace(/_/g, " ") ?? "—"],
+                      ] as [string, string][])
+                    : []),
                 ]}
               />
             </div>
@@ -521,22 +525,6 @@ export default async function SubmissionPage({
                   short-request, multi-turn and soak checks.
                 </dd>
               </div>
-              <div>
-                <dt className="font-medium text-text">Review</dt>
-                <dd>
-                  A winner is reviewed against published criteria before
-                  promotion. Automatic checks can mark criteria such as native
-                  code or third-party components for closer attention.
-                </dd>
-              </div>
-              <div>
-                <dt className="font-medium text-text">Champion changed</dt>
-                <dd>
-                  If another submission is crowned while yours waits, your
-                  measured gain is set against the new champion by arithmetic.
-                  Nothing is measured again.
-                </dd>
-              </div>
             </dl>
           </Card>
         </div>
@@ -546,6 +534,105 @@ export default async function SubmissionPage({
           ← Back to the queue
         </Link>
       </p>
+    </div>
+  );
+}
+
+type FullReport = {
+  summary?: string;
+  winner?: boolean;
+  gates?: Record<string, boolean | null>;
+  quality?: { passed?: boolean; accuracy_bp?: Record<string, number> };
+  readings?: {
+    flag?: string;
+    trace?: [number, boolean][];
+    champion_milli_rps?: number;
+    challenger_milli_rps?: number;
+  }[];
+};
+
+const GATE_NAMES: Record<string, string> = {
+  offline_quality: "Answer quality",
+  capacity_reading: "Capacity reading",
+  resource_ceilings: "Memory and resource limits",
+  accuracy_under_load: "Accuracy under load",
+  memory_evidence: "Memory evidence",
+  short_request_control: "Short-request check",
+  live_conversation_check: "Real conversations",
+  soak: "Soak",
+  band_attainment: "Speed rule in every band",
+};
+
+/** The evaluation report in words: each check, the answer quality, and every speed run with its rate. */
+function ReportSummary({
+  body,
+  gridStepPpm,
+}: {
+  body: FullReport;
+  gridStepPpm: number;
+}) {
+  const gates = Object.entries(body.gates ?? {});
+  const acc = body.quality?.accuracy_bp?.overall;
+  return (
+    <div className="mt-2 space-y-3 text-[13px]">
+      {body.summary && <p className="text-muted">{body.summary}</p>}
+      {gates.length > 0 && (
+        <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+          {gates.map(([k, ok]) => (
+            <li key={k} className="flex items-center gap-2">
+              <span
+                aria-hidden
+                className={
+                  ok === true
+                    ? "text-ok"
+                    : ok === false
+                      ? "text-danger"
+                      : "text-faint"
+                }
+              >
+                {ok === true ? "✓" : ok === false ? "✗" : "–"}
+              </span>
+              <span className={ok === null ? "text-faint" : "text-text"}>
+                {GATE_NAMES[k] ?? k.replace(/_/g, " ")}
+              </span>
+              <span className="text-[12px] text-faint">
+                {ok === true ? "passed" : ok === false ? "failed" : "not run"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {acc !== undefined && (
+        <p className="text-muted">
+          Answer quality: {(acc / 100).toFixed(2)}% of this week&apos;s
+          questions answered correctly.
+        </p>
+      )}
+      {(body.readings ?? []).map((rd, i) => (
+        <div key={i}>
+          <p className="text-muted">
+            Speed runs
+            {(body.readings?.length ?? 0) > 1 ? ` (reading ${i + 1})` : ""},
+            each 8 minutes at a fixed request rate:
+          </p>
+          <ul className="mt-1 space-y-0.5 font-mono text-[12px]">
+            {(rd.trace ?? []).map(([k, ok], j) => {
+              const rate = rd.champion_milli_rps
+                ? (rd.champion_milli_rps / 1000) * (1 + gridStepPpm / 1e6) ** k
+                : null;
+              return (
+                <li key={j} className={ok ? "text-ok" : "text-danger"}>
+                  {rate !== null ? `${rate.toFixed(3)} req/s` : `step ${k}`} (
+                  {k === 0
+                    ? "the champion's score"
+                    : `${k > 0 ? "+" : ""}${k} step${Math.abs(k) === 1 ? "" : "s"}`}
+                  ): {ok ? "met the speed rule" : "missed the speed rule"}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
     </div>
   );
 }

@@ -469,7 +469,7 @@ function JobPanel({
       ? job.champion_version != null
         ? `Champion v${job.champion_version} calibration`
         : "Champion calibration"
-      : (job.method ?? job.trusted_fixture ?? job.lineage);
+      : job.lineage;
   const meta = [
     job.hotkey ? `miner ${job.hotkey}` : null,
     worker ? `on ${worker}` : null,

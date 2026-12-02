@@ -558,7 +558,7 @@ function Submissions({ items, empty }: { items: Item[]; empty: string }) {
                 </span>
               </div>
               <p className="mt-2.5 line-clamp-3 text-[14.5px] font-medium leading-snug text-text">
-                {s.method ?? s.trusted_fixture ?? s.lineage}
+                {s.lineage}
               </p>
               {stageText(s) && (
                 <p className="mt-1.5 text-[12.5px] leading-snug text-muted">
@@ -610,7 +610,7 @@ function Submissions({ items, empty }: { items: Item[]; empty: string }) {
                   className="group block"
                 >
                   <span className="line-clamp-2 max-w-[360px] font-medium leading-snug text-text group-hover:underline">
-                    {s.method ?? s.trusted_fixture ?? s.lineage}
+                    {s.lineage}
                   </span>
                   <span className="num mt-0.5 block font-mono text-[11.5px] text-faint">
                     {s.submission_id}

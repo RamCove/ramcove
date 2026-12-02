@@ -491,12 +491,17 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
             "first_gain_ppm": None if r.state in GAIN_HELD_STATES else r.first_gain_ppm,
             "bound_gain_ppm": None if r.state in GAIN_HELD_STATES else r.bound_gain_ppm,
             "margin_ppm": profile.replacement.delta_ppm,
+            "grid_step_ppm": profile.replacement.grid_step_ppm,
             "clear_win_ppm": profile.replacement.clear_win_ppm,
             "outcome": {"code": None, "summary": None}
             if r.state in HELD_STATES
             else {"code": r.outcome_code, "summary": r.outcome_summary},
-            "method": art.manifest.get("method") if art else None,
-            "mechanism": art.manifest.get("mechanism") if art else None,
+            # what a miner changed is the miner's until it wins: the description is shown to its author and,
+            # once it is a champion (whose code is published), to everyone
+            "method": art.manifest.get("method") if art and (privileged or r.state == "promoted") else None,
+            "mechanism": art.manifest.get("mechanism")
+            if art and (privileged or r.state == "promoted")
+            else None,
             "trusted_fixture": art.trusted_fixture if art else None,
             "changed_paths": art.changed_paths if (privileged and art) else None,
             "artifact_sha256": r.artifact_sha256 if privileged else None,
@@ -1080,8 +1085,11 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                     "submission_id": r.id,
                     "hotkey": mask_hotkey(r.hotkey),
                     "lineage": r.lineage,
-                    "method": art.manifest.get("title") or art.manifest.get("method") if art else None,
-                    "mechanism": art.manifest.get("mechanism") if art else None,
+                    # public lists name a submission by its lineage; a description only once it is a champion
+                    "method": (art.manifest.get("title") or art.manifest.get("method"))
+                    if art and r.state == "promoted"
+                    else None,
+                    "mechanism": art.manifest.get("mechanism") if art and r.state == "promoted" else None,
                     "trusted_fixture": art.trusted_fixture if art else None,
                     "state": r.state,
                     "state_label": STAGE_LABEL.get(r.state, r.state),
