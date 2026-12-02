@@ -127,6 +127,11 @@ const FAILURES: [string, string, string][] = [
     "The decision cites the criterion. You may appeal within 7 days.",
   ],
   [
+    "rolled_back",
+    "Your submission was crowned, then the champion was rolled back to the previous stack. It holds no king slot.",
+    "The rolled-back version's score no longer counts. Build on the current champion and submit again.",
+  ],
+  [
     "registration_expired",
     "The winning hotkey was not registered on the subnet within the grace period.",
     "The submission page shows the deadline while it runs. Register the hotkey before it passes.",
