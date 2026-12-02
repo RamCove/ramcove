@@ -20,6 +20,15 @@ for f in "$R/secrets/worker.env" "$R/app/.venv/bin/python" "$ARGS" "$R/models/Qw
 done
 mkdir -p "$R/logs/engine" "$R/tmp"
 
+# The worker signs every request for one network, and the API refuses a signature made for another. Ask the
+# API which network it serves (the dev chain, the test network or mainnet), unless it is set explicitly.
+API=${RAMCOVE_API_ORIGIN:-http://127.0.0.1:8787}
+NETWORK=${RAMCOVE_WORKER_NETWORK:-$(curl -fsS --max-time 20 "$API/v1/meta" \
+  | "$R/app/.venv/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["network"])')} \
+  || { echo "could not read the network from $API/v1/meta; set RAMCOVE_WORKER_NETWORK"; exit 1; }
+[ -n "$NETWORK" ] || { echo "no network from $API/v1/meta"; exit 1; }
+echo "network: $NETWORK"
+
 systemctl stop "$UNIT" 2>/dev/null || true
 systemctl reset-failed "$UNIT" 2>/dev/null || true
 # an engine the stopped worker started is orphaned and still holds the GPU's memory: remove it first
@@ -33,8 +42,8 @@ systemd-run --unit "$UNIT" \
   -p EnvironmentFile="$R/secrets/worker.env" \
   -p StandardOutput=append:"$R/logs/worker.log" -p StandardError=append:"$R/logs/worker.log" \
   --setenv RAMCOVE_WORKER_ID=w-h100-1 \
-  --setenv RAMCOVE_API_ORIGIN=http://127.0.0.1:8787 \
-  --setenv RAMCOVE_WORKER_NETWORK=ramcove-devchain \
+  --setenv RAMCOVE_API_ORIGIN="$API" \
+  --setenv RAMCOVE_WORKER_NETWORK="$NETWORK" \
   --setenv RAMCOVE_WORKER_PROVIDER=container-gpu \
   --setenv RAMCOVE_ENGINE_IMAGE=vllm/vllm-openai:v0.34.0 \
   --setenv RAMCOVE_ENGINE_ARGS_FILE="$ARGS" \
