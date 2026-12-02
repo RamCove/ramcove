@@ -405,6 +405,7 @@ def _reading(
     on_progress: Reporter | None = None,
     step: str = "reading",
     reading: int = 1,
+    down_steps: int = 0,
 ):
     runs: dict[str, list] = {}
 
@@ -421,8 +422,13 @@ def _reading(
         runs[label] = logs
         return g.passed
 
-    cap = reading_capacity(base, profile.replacement, run)
+    cap = reading_capacity(base, profile.replacement, run, down_steps)
     return cap, runs
+
+
+# After a first run that fails at the champion's own score, one more run 3% lower (about 8 minutes) gives a
+# challenger close to the champion a measured score instead of "below champion"; further down is not measured.
+READING_DOWN_STEPS = 1
 
 
 def _reading_record(cap, base: float) -> dict:
@@ -566,7 +572,14 @@ def evaluate(
     readings, reading_runs, decision, cap = [], [], None, None
     for n in range(2):
         cap, runs = _reading(
-            params, base, profile, reading_seeds[n], FULL_BUDGET_GIB, on_progress, reading=n + 1
+            params,
+            base,
+            profile,
+            reading_seeds[n],
+            FULL_BUDGET_GIB,
+            on_progress,
+            reading=n + 1,
+            down_steps=READING_DOWN_STEPS,
         )
         gpu += RUN_CENTI * cap.runs
         readings.append(_reading_record(cap, base))

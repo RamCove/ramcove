@@ -13,7 +13,9 @@ three times. Boundary rules:
 Reading (a challenger): single runs on the grid built on the champion's fixed score. Start at
 k=0 and step up while each run passes, up to the top of the grid; the highest passing index is the reading.
 It is not cut short, because a winner's gain is later set against newer champions by arithmetic. A failure
-at k=0 ends it at once ("below_champion"): the challenger did not reach the score.
+at k=0 is followed by at most ``down_steps`` runs further down (k=-1, ...), so a challenger close to the
+champion gets a measured, negative score ("below_champion_measured"); below the last of them it is
+"below_champion" with no rate. Each step down is one more 8-minute run.
 """
 
 from __future__ import annotations
@@ -102,7 +104,7 @@ def confirmed_capacity(
     return CapacityResult(0.0, None, "not_confirmed", len(trace), tuple(trace))
 
 
-def reading_capacity(base: float, rule: ReplacementRule, run: RunFn) -> CapacityResult:
+def reading_capacity(base: float, rule: ReplacementRule, run: RunFn, down_steps: int = 0) -> CapacityResult:
     hi_k = rule.grid_max_steps
     trace: list[tuple[int, bool]] = []
     best: int | None = None
@@ -117,6 +119,17 @@ def reading_capacity(base: float, rule: ReplacementRule, run: RunFn) -> Capacity
         best, best_label = k, label
         k += 1
     if best is None:
+        # the first run, at the champion's own score, failed: a step or more down measures how far below it is
+        k = -1
+        while k >= max(rule.grid_min_steps, -down_steps):
+            label = f"reading-run{len(trace)}"
+            ok = run(grid_rate(base, k, rule), label)
+            trace.append((k, ok))
+            if ok:
+                return CapacityResult(
+                    grid_rate(base, k, rule), k, "below_champion_measured", len(trace), tuple(trace), label
+                )
+            k -= 1
         return CapacityResult(0.0, None, "below_champion", len(trace), tuple(trace))
     capped = trace[-1][1]  # still passing when the reading stopped: the true edge may be higher
     flag = "at_grid_ceiling" if capped else "ok"
