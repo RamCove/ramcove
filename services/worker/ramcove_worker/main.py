@@ -32,6 +32,11 @@ def _handle(signum, _frame):  # noqa: ANN001
     _stop = True
 
 
+class JobCancelled(Exception):
+    """The API cancelled the job this worker is running (a calibration of a champion that was rolled back): the
+    job stops at its next progress report and its result is not delivered."""
+
+
 class WorkerClient:
     def __init__(self, base_url: str, worker_id: str, keypair: Keypair, network: str) -> None:
         self.base, self.id, self.kp, self.network = base_url.rstrip("/"), worker_id, keypair, network
@@ -95,6 +100,10 @@ def progress_reporter(client: WorkerClient, job_id: str, pace_s: float):
         last["at"], last["key"] = now_s, key
         try:
             client.post(f"/v1/worker/jobs/{job_id}/progress", {"event": event})
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 410:
+                raise JobCancelled(job_id) from e
+            log.debug("progress not delivered", exc_info=True)
         except httpx.HTTPError:
             log.debug("progress not delivered", exc_info=True)
 
@@ -209,10 +218,14 @@ def run() -> None:
                     lambda sha: client.get_bytes(f"/v1/worker/artifacts/{sha}"),
                     progress_reporter(client, job["job_id"], pace_s),
                 )
-                if hasattr(provider, "after_job"):
-                    provider.after_job()
+            except JobCancelled:
+                log.warning("job %s was cancelled by the API; stopped without a result", job["job_id"])
+                continue
             finally:
                 beat.stop()
+                # no engine outlives its job, a stopped one included
+                if hasattr(provider, "after_job"):
+                    provider.after_job()
             deliver(
                 client,
                 f"/v1/worker/jobs/{job['job_id']}/complete",
