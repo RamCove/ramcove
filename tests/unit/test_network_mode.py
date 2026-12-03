@@ -18,6 +18,8 @@ from ramcove_chain.types import FinalizedHead
 from ramcove_protocol.weight_document import fetch_payload
 from substrateinterface import Keypair
 
+NETUID = 65_000  # an example subnet number
+
 OWNER = Keypair.create_from_uri("//NetworkModeOwner").ss58_address
 VALIDATOR = Keypair.create_from_uri("//NetworkModeValidator")
 
@@ -63,11 +65,11 @@ def chain(reader: FakeReader, clock=lambda: 0.0) -> NetworkChain:
 def test_subnet_reads_are_kept_for_the_finalized_block_they_came_from():
     r = FakeReader("", TESTNET)
     c = chain(r)
-    assert c.hotkey_uid_map(65000) == (100, {OWNER: 0, VALIDATOR.ss58_address: 1})
-    assert c.hotkey_uid_map(65000)[0] == 100
+    assert c.hotkey_uid_map(NETUID) == (100, {OWNER: 0, VALIDATOR.ss58_address: 1})
+    assert c.hotkey_uid_map(NETUID)[0] == 100
     assert r.calls.count("uids") == 1  # same head: no second scan of the subnet
     r.head = 101
-    c.hotkey_uid_map(65000)
+    c.hotkey_uid_map(NETUID)
     assert r.calls.count("uids") == 2
 
 
@@ -95,11 +97,11 @@ def test_the_operator_hotkey_is_read_from_the_chain_and_refreshed():
     now = [0.0]
     r = FakeReader("", TESTNET)
     c = chain(r, clock=lambda: now[0])
-    assert c.subnet_operator_hotkey(65000) == OWNER
-    c.subnet_operator_hotkey(65000)
+    assert c.subnet_operator_hotkey(NETUID) == OWNER
+    c.subnet_operator_hotkey(NETUID)
     assert r.calls.count("owner") == 1
     now[0] = OPERATOR_HOTKEY_TTL_S + 1
-    c.subnet_operator_hotkey(65000)
+    c.subnet_operator_hotkey(NETUID)
     assert r.calls.count("owner") == 2
 
 
@@ -108,15 +110,15 @@ def test_network_mode_needs_a_netuid(monkeypatch):
     monkeypatch.delenv("RAMCOVE_NETUID", raising=False)
     with pytest.raises(ConfigError, match="RAMCOVE_NETUID"):
         load_settings()
-    monkeypatch.setenv("RAMCOVE_NETUID", "65000")
+    monkeypatch.setenv("RAMCOVE_NETUID", str(NETUID))
     s = load_settings()
-    assert (s.network, s.netuid, s.simulated_chain) == ("test", 65000, False)
+    assert (s.network, s.netuid, s.simulated_chain) == ("test", NETUID, False)
     assert s.chain_endpoint == "wss://test.finney.opentensor.ai:443" and not s.demo_features
 
 
 def test_network_mode_signs_with_the_operator_key_file_and_never_a_demo_key(monkeypatch, tmp_path):
     monkeypatch.setenv("RAMCOVE_ENV", "testnet")
-    monkeypatch.setenv("RAMCOVE_NETUID", "65000")
+    monkeypatch.setenv("RAMCOVE_NETUID", str(NETUID))
     monkeypatch.delenv("RAMCOVE_SIGNER_KEY_FILE", raising=False)
     with pytest.raises(ConfigError, match="RAMCOVE_SIGNER_KEY_FILE"):
         ServiceSigner(load_settings())
@@ -135,7 +137,7 @@ def test_network_mode_signs_with_the_operator_key_file_and_never_a_demo_key(monk
 
 def test_on_a_network_a_validator_is_a_hotkey_with_a_permit_on_the_chain(monkeypatch):
     c = chain(FakeReader("", TESTNET))
-    settings = SimpleNamespace(simulated_chain=False, netuid=65000, network="test")
+    settings = SimpleNamespace(simulated_chain=False, netuid=NETUID, network="test")
     ctx = SimpleNamespace(settings=settings, chain=lambda conn: c)
 
     def ask(kp: Keypair):

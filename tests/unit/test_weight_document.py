@@ -16,6 +16,8 @@ from ramcove_protocol.weight_document import (
 )
 from ramcove_protocol.weights import U16_MAX, KingState, UidSnapshot, build_weight_plan
 
+NETUID = 65_000  # an example subnet number
+
 GENESIS = "0x" + "00" * 31 + "01"
 
 
@@ -76,7 +78,7 @@ def test_the_signed_bytes_are_domain_separated_and_stable():
     [
         ({"network": "finney"}, "network"),
         ({"genesis_hash": "0xbad"}, "genesis"),
-        ({"netuid": 65000}, "netuid"),
+        ({"netuid": NETUID}, "netuid"),
         ({"valid_until_block": 1050}, "valid for blocks"),
         ({"issued_block": 1200}, "valid for blocks"),
     ],

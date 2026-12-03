@@ -151,7 +151,7 @@ const FAILURES: [string, string, string][] = [
 export default async function DocsPage() {
   const meta = await apiGetOrNull<RunMeta>("/v1/meta");
   const h100 = evaluatesOnH100(meta);
-  const chain = chainLabel(meta?.network, meta?.netuid);
+  const chain = chainLabel(meta?.network);
   return (
     <div className="min-w-0 space-y-8">
       <DocsTabs active="guide" />

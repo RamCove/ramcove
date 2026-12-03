@@ -27,16 +27,9 @@ const NETWORKS: Record<string, { short: string; name: string }> = {
 };
 
 /** The chain the API reads, by its network name. Unknown or missing means the dev chain. */
-export function chainLabel(
-  network: string | null | undefined,
-  netuid?: number | null,
-): ChainLabel {
+export function chainLabel(network: string | null | undefined): ChainLabel {
   const n = network ? NETWORKS[network] : undefined;
   if (!n)
     return { short: "dev chain", long: "the RamCove dev chain", dev: true };
-  return {
-    short: n.short,
-    long: netuid ? `subnet ${netuid} of ${n.name}` : n.name,
-    dev: false,
-  };
+  return { short: n.short, long: n.name, dev: false };
 }

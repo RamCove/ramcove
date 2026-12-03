@@ -56,7 +56,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         </main>
         <SiteFooter
           h100={evaluatesOnH100(meta)}
-          chain={chainLabel(meta?.network, meta?.netuid)}
+          chain={chainLabel(meta?.network)}
         />
         </PreviewProvider>
       </body>

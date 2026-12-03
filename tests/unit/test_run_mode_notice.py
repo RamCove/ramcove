@@ -1,5 +1,7 @@
 from ramcove_api.services.public import run_mode_notice
 
+NETUID = 65_000  # an example subnet number
+
 
 def test_simulated_workers_on_the_dev_chain_say_simulation_mode():
     text = run_mode_notice(True, {"real": 0, "simulated": 2})
@@ -18,9 +20,9 @@ def test_mixed_workers_keep_the_simulated_label():
 
 
 def test_a_real_chain_is_described_without_naming_the_network():
-    for network, netuid in (("test", 65000), ("finney", 65000)):
+    for network, netuid in (("test", NETUID), ("finney", NETUID)):
         text = run_mode_notice(False, {"real": 1, "simulated": 0}, network, netuid)
         assert "evaluated on H100 workers" in text and "wallet hotkeys" in text
         assert str(netuid) not in text and "test network" not in text and "mainnet" not in text
         assert "dev chain" not in text
-    assert "wallet hotkeys" in run_mode_notice(False, {"real": 0, "simulated": 0}, "test", 65000)
+    assert "wallet hotkeys" in run_mode_notice(False, {"real": 0, "simulated": 0}, "test", NETUID)

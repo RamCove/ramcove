@@ -18,6 +18,8 @@ from scalecodec.base import RuntimeConfiguration
 from scalecodec.type_registry import load_type_registry_preset
 from substrateinterface import Keypair
 
+NETUID = 65_000  # an example subnet number
+
 SEED = "0x" + "11" * 32
 
 
@@ -58,15 +60,15 @@ def test_u16_vectors_match_scale(n):
 
 def test_commit_hash_covers_every_field():
     pk = Keypair.create_from_seed(SEED).public_key
-    base = commit_hash(pk, 65000, [2], [65535], [1, 2, 3], 0)
+    base = commit_hash(pk, NETUID, [2], [65535], [1, 2, 3], 0)
     assert base.startswith("0x") and len(base) == 66
-    assert base == commit_hash(pk, 65000, [2], [65535], [1, 2, 3], 0)
+    assert base == commit_hash(pk, NETUID, [2], [65535], [1, 2, 3], 0)
     for changed in (
-        commit_hash(pk, 64999, [2], [65535], [1, 2, 3], 0),
-        commit_hash(pk, 65000, [3], [65535], [1, 2, 3], 0),
-        commit_hash(pk, 65000, [2], [65534], [1, 2, 3], 0),
-        commit_hash(pk, 65000, [2], [65535], [1, 2, 4], 0),
-        commit_hash(pk, 65000, [2], [65535], [1, 2, 3], 1),
+        commit_hash(pk, NETUID - 1, [2], [65535], [1, 2, 3], 0),
+        commit_hash(pk, NETUID, [3], [65535], [1, 2, 3], 0),
+        commit_hash(pk, NETUID, [2], [65534], [1, 2, 3], 0),
+        commit_hash(pk, NETUID, [2], [65535], [1, 2, 4], 0),
+        commit_hash(pk, NETUID, [2], [65535], [1, 2, 3], 1),
     ):
         assert changed != base
 
@@ -111,10 +113,12 @@ class FakeChain:
 
 def test_set_weights_when_commit_reveal_is_off(tmp_path):
     chain = FakeChain(commit_reveal=False)
-    sub = NetworkSubmitter(chain, Keypair.create_from_seed(SEED), 65000, tmp_path / "reveals.json")
+    sub = NetworkSubmitter(chain, Keypair.create_from_seed(SEED), NETUID, tmp_path / "reveals.json")
     out = sub.submit([2], [65535], 0, "h")
     assert out["ok"] and out["mode"] == "set_weights"
-    assert chain.calls == [("set_weights", {"netuid": 65000, "dests": [2], "weights": [65535], "version_key": 0})]
+    assert chain.calls == [
+        ("set_weights", {"netuid": NETUID, "dests": [2], "weights": [65535], "version_key": 0})
+    ]
     assert sub.pending == []
 
 
@@ -122,32 +126,38 @@ def test_commit_then_reveal_in_the_reveal_epoch(tmp_path):
     chain = FakeChain(commit_reveal=True)
     path = tmp_path / "reveals.json"
     kp = Keypair.create_from_seed(SEED)
-    sub = NetworkSubmitter(chain, kp, 65000, path)
+    sub = NetworkSubmitter(chain, kp, NETUID, path)
     out = sub.submit([2], [65535], 0, "h")
     assert out["ok"] and out["mode"] == "commit"
     ((function, params),) = chain.calls
     assert function == "commit_weights"
     pending = sub.pending[0]
-    assert params["commit_hash"] == commit_hash(kp.public_key, 65000, [2], [65535], pending.salt, 0)
+    assert params["commit_hash"] == commit_hash(kp.public_key, NETUID, [2], [65535], pending.salt, 0)
     # the salt waits on disk, readable by the validator only
     assert json.loads(path.read_text())[0]["commit_hash"] == params["commit_hash"]
     assert path.stat().st_mode & 0o077 == 0
     # still the commit epoch: nothing to reveal yet; a restarted validator still knows the commit
     assert sub.reveal_due() == []
-    restarted = NetworkSubmitter(chain, kp, 65000, path)
+    restarted = NetworkSubmitter(chain, kp, NETUID, path)
     assert len(restarted.pending) == 1
     chain.storage["SubnetEpochIndex"] = 6
     notes = restarted.reveal_due()
     assert notes and "revealed" in notes[0]
     function, params = chain.calls[-1]
     assert function == "reveal_weights"
-    assert params == {"netuid": 65000, "uids": [2], "values": [65535], "salt": pending.salt, "version_key": 0}
+    assert params == {
+        "netuid": NETUID,
+        "uids": [2],
+        "values": [65535],
+        "salt": pending.salt,
+        "version_key": 0,
+    }
     assert restarted.pending == [] and json.loads(path.read_text()) == []
 
 
 def test_an_expired_commit_is_dropped_without_a_reveal(tmp_path):
     chain = FakeChain(commit_reveal=True)
-    sub = NetworkSubmitter(chain, Keypair.create_from_seed(SEED), 65000, tmp_path / "reveals.json")
+    sub = NetworkSubmitter(chain, Keypair.create_from_seed(SEED), NETUID, tmp_path / "reveals.json")
     sub.submit([2], [65535], 0, "h")
     chain.storage["SubnetEpochIndex"] = 7
     notes = sub.reveal_due()
@@ -167,6 +177,6 @@ def test_a_refusal_before_inclusion_is_reported_by_name(tmp_path):
         )
 
     chain.submit_extrinsic = refuse
-    sub = NetworkSubmitter(chain, Keypair.create_from_seed(SEED), 65000, tmp_path / "reveals.json")
+    sub = NetworkSubmitter(chain, Keypair.create_from_seed(SEED), NETUID, tmp_path / "reveals.json")
     out = sub.submit([2], [65535], 0, "h")
     assert out == {"ok": False, "block_number": None, "error": "RateLimitExceeded", "mode": "set_weights"}
