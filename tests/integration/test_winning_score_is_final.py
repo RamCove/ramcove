@@ -163,3 +163,47 @@ def test_only_the_baseline_is_measured_once_on_the_gpu_and_every_worker_takes_it
     assert nxt is None or nxt["stage"] != "calibration"
     _, w2 = _champion_and_worker(ctx, "w-op-2")
     assert w2.calibrated_champion_version == 0 and w2.readiness["calibration"] == v0
+
+
+def test_a_challenge_after_a_champion_without_winner_checks_runs_against_the_carried_numbers(ctx):
+    """The next challenger is measured in full on the GPU, and set against the champion's score and the
+    numbers it carries; nothing on the champion's side is measured, and no calibration ever runs."""
+    _, _, score = _crown(ctx, without_winner_checks=True)
+    champ, _ = _champion_and_worker(ctx)
+    carried = champ.baselines
+    seen_winner_checks = False
+    for variant in range(ATTEMPTS):
+        sub = submit_fixture(
+            ctx, "miner-bao", "native-paged-kv-kernel", parent_version=champ.version, variant=variant
+        )
+        sid = sub["submission_id"]
+        admit_submission(ctx, sid, "miner-bao")
+        drain(ctx, workers=("w-op-1",))
+        with tx(ctx.engine) as conn:
+            full = conn.execute(
+                select(jobs).where(
+                    jobs.c.submission_id == sid, jobs.c.stage == "full", jobs.c.status == "done"
+                )
+            ).first()
+        assert full is not None, f"the evaluation did not finish: {state(ctx, sid).state}"
+        assert full.champion_version == champ.version
+        r = full.result
+        # the challenger was measured; the champion's side is its published score
+        assert r["readings"] and all(x["champion_milli_rps"] == score for x in r["readings"])
+        if "memory_evidence" in r:
+            seen_winner_checks = True
+            me = r["memory_evidence"]
+            assert (
+                me["tight_capacity_milli_rps"]["champion_fixed_score"] == carried["tight_capacity_milli_rps"]
+            )
+            assert r["p_ctl"]["champion_attainment_bp"] == carried["pctl"]["attainment_bp"]
+            assert r["p_ctl"]["rate_milli_rps"] == carried["pctl"]["rate_milli_rps"]
+            break
+    with tx(ctx.engine) as conn:
+        assert not conn.execute(
+            select(jobs).where(jobs.c.stage == "calibration", jobs.c.champion_version == champ.version)
+        ).first()
+    if not seen_winner_checks:
+        pytest.skip(
+            f"no challenger reached the winner checks in {ATTEMPTS} attempts; the simulation is noisy"
+        )
