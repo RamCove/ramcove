@@ -8,7 +8,9 @@ champion it was compared against, a restored stack's from the version it restore
 Every worker of the profile takes them from there. Only the tuned baseline is measured, once, at profile setup.
 
 Existing champions are filled from what was already measured: a worker's kept calibration of that version,
-else the latest completed calibration of that version or of the same stack.
+else the latest completed calibration of that version or of the same stack. A record without accuracy under
+load (a calibration that kept a known score did not measure it) takes the previous champion's, as a
+champion without winner checks now does.
 
 Revision ID: 0009
 Revises: 0008
@@ -48,7 +50,10 @@ def _record(result: dict | None) -> dict | None:
 def upgrade() -> None:
     op.add_column("champions", sa.Column("baselines", JSONB(), nullable=True))
     conn = op.get_bind()
-    rows = conn.execute(sa.text("SELECT profile_id, version, artifact_sha256 FROM champions")).all()
+    rows = conn.execute(
+        sa.text("SELECT profile_id, version, artifact_sha256 FROM champions ORDER BY profile_id, version")
+    ).all()
+    last_under_load: dict[str, dict] = {}
     for profile_id, version, sha in rows:
         record = None
         kept = conn.execute(
@@ -73,9 +78,21 @@ def upgrade() -> None:
             ).scalar()
             record = _record(measured)
         if record is not None:
+            if record.get("under_load"):
+                last_under_load[profile_id] = record["under_load"]
+            elif profile_id in last_under_load:
+                record["under_load"] = last_under_load[profile_id]
             conn.execute(
                 sa.text(
                     "UPDATE champions SET baselines = CAST(:b AS JSONB) WHERE profile_id = :p AND version = :v"
+                ),
+                {"b": json.dumps(record), "p": profile_id, "v": version},
+            )
+            # a worker holding this version holds the same record as the champion
+            conn.execute(
+                sa.text(
+                    "UPDATE workers SET readiness = jsonb_set(coalesce(readiness, '{}'::jsonb), '{calibration}', "
+                    "CAST(:b AS JSONB)) WHERE profile_id = :p AND calibrated_champion_version = :v"
                 ),
                 {"b": json.dumps(record), "p": profile_id, "v": version},
             )
