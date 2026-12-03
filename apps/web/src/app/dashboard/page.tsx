@@ -23,6 +23,21 @@ import {
   rps,
   runSpan,
 } from "@/lib/format";
+import { ListToolbar } from "@/components/list-controls";
+import { ListSummary, Pager } from "@/components/pager";
+import {
+  apiQuery,
+  dashboardHref,
+  localMiners,
+  localSubmissions,
+  MINER_SORT_OPTIONS,
+  minerQuery,
+  readListParams,
+  SORT_OPTIONS,
+  STATUS_OPTIONS,
+  type ListPage,
+  type ListParams,
+} from "@/lib/lists";
 import { apiGetOrNull } from "@/lib/server-api";
 import clsx from "clsx";
 import type { Metadata } from "next";
@@ -105,17 +120,22 @@ type Dashboard = {
   items: Item[];
   running?: RunningItem[];
   rejection_reasons: { code: string; count: number; example: string | null }[];
-  miners: {
-    hotkey: string | null;
-    uid?: number | null;
-    submissions: number;
-    promoted: number;
-    rejected: number;
-    best_bound_gain_ppm: number | null;
-    best_gain_below_ppm?: number | null;
-    is_champion: boolean;
-    king_slots?: number[];
-  }[];
+  miners: Miner[];
+  // older APIs predate the searchable lists
+  miners_total?: number;
+  list_counts?: Record<string, number>;
+};
+
+type Miner = {
+  hotkey: string | null;
+  uid?: number | null;
+  submissions: number;
+  promoted: number;
+  rejected: number;
+  best_bound_gain_ppm: number | null;
+  best_gain_below_ppm?: number | null;
+  is_champion: boolean;
+  king_slots?: number[];
 };
 
 type QueueItem = {
@@ -143,25 +163,6 @@ const STAGE_NAMES: Record<string, string> = {
   calibration: "calibration",
 };
 
-// Which tab a submission belongs to, by its state.
-const SCREENING = ["screening"];
-const EVALUATING = [
-  "eval_queued",
-  "evaluating",
-  "reproduce_queued",
-  "reproducing",
-  "in_review",
-  "result_held",
-  "ready_for_promotion",
-];
-const REJECTED = [
-  "not_promoted",
-  "rejected_preflight",
-  "rejected_screen",
-  "review_rejected",
-  "expired_unregistered",
-];
-
 const TABS = [
   "queue",
   "screening",
@@ -172,6 +173,14 @@ const TABS = [
   "miners",
 ] as const;
 type Tab = (typeof TABS)[number];
+
+// The submission lists and the status filter each one shows (the API defines what a status covers).
+const LIST_TABS: Partial<Record<Tab, string>> = {
+  screening: "screening",
+  evaluating: "evaluating",
+  rejected: "rejected",
+  all: "all",
+};
 
 const TAB_INFO: Record<Tab, { label: string; blurb: string }> = {
   queue: {
@@ -202,11 +211,12 @@ const TAB_INFO: Record<Tab, { label: string; blurb: string }> = {
   all: {
     label: "All submissions",
     blurb:
-      "Every submission, newest activity first. Open a row for its full timeline and measurements.",
+      "Every submission. Search by submission ID, lineage, hotkey or UID, filter by status, and sort; open a row for its full timeline and measurements.",
   },
   miners: {
     label: "Miners",
-    blurb: "Masked hotkeys, with each miner's record so far.",
+    blurb:
+      "Masked hotkeys, with each miner's record so far. Open a miner to see every submission it sent.",
   },
 };
 
@@ -226,13 +236,29 @@ function isTab(v: string | undefined): v is Tab {
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; show?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { tab: tabParam, show } = await searchParams;
-  const [data, admitted, waiting] = await Promise.all([
+  const sp = await searchParams;
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const tabParam = one(sp.tab);
+  const show = one(sp.show);
+  const tab: Tab = isTab(tabParam)
+    ? tabParam
+    : ((show ? LEGACY_SHOW[show] : undefined) ?? "all");
+  const listStatus = LIST_TABS[tab];
+  const params = readListParams(sp, tab === "miners" ? MINER_SORT_OPTIONS : SORT_OPTIONS);
+  // only the All tab has a status filter; the other lists are one status each
+  const status = tab === "all" ? params.status : (listStatus ?? "all");
+  const [data, admitted, waiting, listPage, minerPage] = await Promise.all([
     apiGetOrNull<Dashboard>("/v1/dashboard"),
     apiGetOrNull<QueuePage>("/v1/queue?kind=admitted"),
     apiGetOrNull<QueuePage>("/v1/queue?kind=waiting"),
+    listStatus
+      ? apiGetOrNull<ListPage<Item>>(`/v1/submissions?${apiQuery(params, status)}`)
+      : Promise.resolve(null),
+    tab === "miners"
+      ? apiGetOrNull<ListPage<Miner>>(`/v1/miners?${apiQuery(params)}`)
+      : Promise.resolve(null),
   ]);
   if (!data) {
     return (
@@ -241,30 +267,26 @@ export default async function DashboardPage({
       </Empty>
     );
   }
-  const tab: Tab = isTab(tabParam)
-    ? tabParam
-    : ((show ? LEGACY_SHOW[show] : undefined) ?? "all");
   const kings = data.kings ?? [];
   const running = data.running ?? [];
   const inQueue = admitted?.items ?? [];
   const onWaitingList = waiting?.items ?? [];
-  const byState = (states: string[]) =>
-    data.items.filter((i) => states.includes(i.state));
-  const lists = {
-    screening: byState(SCREENING),
-    evaluating: byState(EVALUATING),
-    rejected: byState(REJECTED),
-  };
+  // without the list endpoints (the preview snapshot), page through the dashboard's own latest rows
+  const list = listStatus ? (listPage ?? localSubmissions(data.items, params, status)) : null;
+  const minersList = tab === "miners" ? (minerPage ?? localMiners(data.miners, params)) : null;
+  const lc = data.list_counts;
+  const local = (s: string) => localSubmissions(data.items, { ...params, q: "", page: 1 }, s).total;
   const held = kings.filter((k) => k.author).length;
   const counts: Record<Tab, ReactNode> = {
     queue: inQueue.length + onWaitingList.length,
-    screening: lists.screening.length,
-    evaluating: lists.evaluating.length,
+    screening: lc?.screening ?? local("screening"),
+    evaluating: lc?.evaluating ?? local("evaluating"),
     kings: kings.length ? `${held}/${kings.length}` : held,
-    rejected: data.counts.rejected ?? lists.rejected.length,
-    all: data.total,
-    miners: data.miners.length,
+    rejected: lc?.rejected ?? data.counts.rejected,
+    all: lc?.all ?? data.total,
+    miners: data.miners_total ?? data.miners.length,
   };
+  const listParams: ListParams = { ...params, status };
   // the next submission a free worker takes: the first in the queue that is not on a GPU yet
   const next = inQueue.find(
     (it) => !it.current_stage || it.current_stage.status !== "leased",
@@ -336,32 +358,41 @@ export default async function DashboardPage({
           {tab === "queue" && (
             <QueueTab inQueue={inQueue} waitingList={onWaitingList} />
           )}
-          {tab === "screening" && (
-            <Submissions
-              items={lists.screening}
-              empty="Nothing is in screening right now."
-            />
-          )}
-          {tab === "evaluating" && (
-            <Submissions
-              items={lists.evaluating}
-              empty="Nothing is being evaluated right now."
-            />
-          )}
           {tab === "kings" && <KingsTab data={data} kings={kings} />}
-          {tab === "rejected" && (
-            <div className="space-y-4">
-              <RejectionReasons reasons={data.rejection_reasons} />
-              <Submissions items={lists.rejected} empty="No rejections yet." />
-            </div>
+          {tab === "rejected" && <RejectionReasons reasons={data.rejection_reasons} />}
+          {list && (
+            <ListView
+              tab={tab}
+              params={listParams}
+              page={list}
+              statusOptions={tab === "all" ? STATUS_OPTIONS : undefined}
+              noun={["submission", "submissions"]}
+            >
+              <Submissions
+                items={list.items}
+                empty={
+                  params.q || status !== LIST_TABS[tab]
+                    ? `No submission matches${params.q ? ` “${params.q}”` : " this filter"}.`
+                    : EMPTY[tab] ?? "Nothing here yet."
+                }
+              />
+            </ListView>
           )}
-          {tab === "all" && (
-            <Submissions
-              items={data.items}
-              empty="No submissions yet. The first one appears as soon as it passes the free checks."
-            />
+          {minersList && (
+            <ListView
+              tab={tab}
+              params={listParams}
+              page={minersList}
+              sortOptions={MINER_SORT_OPTIONS}
+              placeholder="Search by hotkey or UID"
+              noun={["miner", "miners"]}
+            >
+              <MinersTab
+                miners={minersList.items}
+                empty={params.q ? `No miner matches “${params.q}”.` : "No miners yet."}
+              />
+            </ListView>
           )}
-          {tab === "miners" && <MinersTab miners={data.miners} />}
         </div>
       </section>
     </div>
@@ -511,6 +542,72 @@ function TabBar({
 
 /* ------------------------------------------------------------------ submissions */
 
+const EMPTY: Partial<Record<Tab, string>> = {
+  screening: "Nothing is in screening right now.",
+  evaluating: "Nothing is being evaluated right now.",
+  rejected: "No rejections yet.",
+  all: "No submissions yet. The first one appears as soon as it passes the free checks.",
+};
+
+/** A searchable list: the toolbar, how many rows match, the rows, and the page links. */
+function ListView<T>({
+  tab,
+  params,
+  page,
+  noun,
+  statusOptions,
+  sortOptions = SORT_OPTIONS,
+  placeholder = "Search by submission ID, lineage, hotkey or UID",
+  children,
+}: {
+  tab: Tab;
+  params: ListParams;
+  page: ListPage<T>;
+  noun: [string, string];
+  statusOptions?: typeof STATUS_OPTIONS;
+  sortOptions?: typeof SORT_OPTIONS | typeof MINER_SORT_OPTIONS;
+  placeholder?: string;
+  children: ReactNode;
+}) {
+  const current = { ...params, page: page.page };
+  return (
+    <div className="space-y-3">
+      <ListToolbar
+        tab={tab}
+        current={current}
+        placeholder={placeholder}
+        statusOptions={statusOptions}
+        sortOptions={sortOptions}
+      />
+      <ListSummary
+        tab={tab}
+        current={current}
+        total={page.total}
+        page={page.page}
+        noun={noun}
+        partial={page.partial}
+      />
+      {children}
+      <Pager tab={tab} current={current} page={page.page} pages={page.pages} />
+    </div>
+  );
+}
+
+/** A miner's id that opens every submission of that miner. */
+function MinerLink({ uid, hotkey }: { uid?: number | null; hotkey: string | null }) {
+  if (!hotkey) return <MinerId uid={uid} hotkey={hotkey} />;
+  return (
+    <Link
+      href={dashboardHref("all", {}, { q: minerQuery(uid, hotkey) })}
+      scroll={false}
+      title="Show every submission of this miner"
+      className="rounded-[6px] hover:opacity-80 hover:[&_span]:text-text"
+    >
+      <MinerId uid={uid} hotkey={hotkey} />
+    </Link>
+  );
+}
+
 function stageText(s: Item) {
   if (!s.current_stage) return null;
   return (
@@ -629,7 +726,7 @@ function Submissions({ items, empty }: { items: Item[]; empty: string }) {
                 </Link>
               </Td>
               <Td className="whitespace-nowrap">
-                <MinerId uid={s.uid} hotkey={s.hotkey} />
+                <MinerLink uid={s.uid} hotkey={s.hotkey} />
               </Td>
               <Td>
                 <StatePill state={s.state} label={s.state_label} />
@@ -879,11 +976,11 @@ function RejectionReasons({
   );
 }
 
-function MinersTab({ miners }: { miners: Dashboard["miners"] }) {
+function MinersTab({ miners, empty }: { miners: Miner[]; empty: string }) {
   if (miners.length === 0)
     return (
       <div className="rounded-[var(--radius-card)] border border-dashed border-line-strong bg-surface/50 px-6 py-10 text-center text-[14px] text-muted">
-        No miners yet.
+        {empty}
       </div>
     );
   return (
@@ -897,7 +994,7 @@ function MinersTab({ miners }: { miners: Dashboard["miners"] }) {
             <tr key={m.hotkey ?? "unknown"}>
               <Td className="whitespace-nowrap">
                 <span className="inline-flex items-center gap-2">
-                  <MinerId uid={m.uid} hotkey={m.hotkey} />
+                  <MinerLink uid={m.uid} hotkey={m.hotkey} />
                   {(m.king_slots ?? (m.is_champion ? [1] : [])).map((s) => (
                     <Pill key={s} tone="ok" dot>
                       king #{s}
