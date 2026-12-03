@@ -90,7 +90,7 @@ const KIND: Record<string, { label: string; blurb: string }> = {
   full: {
     label: "Evaluation",
     blurb:
-      "Quality on this period's questions, then a capacity reading against the champion's score.",
+      "A capacity reading against the champion's score; question quality and the winner checks follow only if it wins.",
   },
   reproduce: {
     label: "Reproduction",
