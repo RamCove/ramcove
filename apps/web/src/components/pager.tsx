@@ -39,7 +39,8 @@ export function ListSummary({
   noun: [string, string];
   partial?: boolean;
 }) {
-  const filtered = !!current.q || current.status !== "all";
+  // only All submissions has a status filter; the other tabs are one status each, which is not a filter to undo
+  const filtered = !!current.q || (tab === "all" && current.status !== "all");
   const first = total === 0 ? 0 : (page - 1) * current.size + 1;
   const last = Math.min(total, page * current.size);
   const word = total === 1 ? noun[0] : noun[1];
