@@ -1,7 +1,7 @@
 """ramcove-validator: a CPU-only validator that sets weights from the operator's signed results.
 
-    ramcove-validator --api https://<operator host>:8788 --key-uri //YourDevKey          # simulation mode
-    ramcove-validator --api https://<operator host>:8788 --chain-endpoint wss://...      # network mode
+    ramcove-validator --api https://<operator host>:8788 --key-uri //YourDevKey               # simulation mode
+    ramcove-validator --api https://<operator host>:8788 --wallet <wallet> --hotkey <hotkey>  # network mode
 
 Every ``--interval`` seconds it fetches ``/v1/weights/latest`` with a request signed by its hotkey (the
 operator serves the result only to validators), checks the operator's signature against the key pinned for the
@@ -22,6 +22,7 @@ from ramcove_protocol.weight_document import LATEST_PATH, fetch_payload
 from substrateinterface import Keypair
 
 from .core import PINNED_SIGNERS, ChainView, Outcome, State, run_cycle
+from .network import DEFAULT_ENDPOINTS, NetworkError, NetworkSubmitter, load_wallet_hotkey
 
 log = logging.getLogger("ramcove.validator")
 
@@ -132,17 +133,6 @@ class NetworkChain:
         )
 
 
-class NetworkSubmitter:
-    def __init__(self, hotkey: str, network: str) -> None:
-        self.hotkey, self.network = hotkey, network
-
-    def submit(self, uids: list[int], weights: list[int], version_key: int, document_hash: str) -> dict:
-        raise CliError(
-            f"this release submits weights on the simulated chain; submitting on {self.network} comes with the "
-            f"release that pins the operator's signing key for {self.network}"
-        )
-
-
 def _report(o: Outcome) -> None:
     level = logging.INFO if o.action in ("submitted", "up_to_date") else logging.WARNING
     extra = {k: v for k, v in o.detail.items() if k in ("block", "error", "problems", "signer", "notes")}
@@ -155,8 +145,16 @@ def main(argv: list[str] | None = None) -> int:
         "--api", default="http://127.0.0.1:8787", help="the operator's API, which serves /v1/weights/latest"
     )
     p.add_argument("--key-uri", help="a development key URI (simulation mode only)")
-    p.add_argument("--hotkey", help="your registered validator hotkey (network mode)")
-    p.add_argument("--chain-endpoint", help="a Bittensor RPC endpoint (network mode)")
+    p.add_argument("--wallet", help="network mode: the Bittensor wallet holding your validator hotkey")
+    p.add_argument("--hotkey", help="network mode: the name of your registered validator hotkey")
+    p.add_argument(
+        "--wallet-path",
+        default=str(Path.home() / ".bittensor" / "wallets"),
+        help="network mode: wallets folder",
+    )
+    p.add_argument(
+        "--chain-endpoint", help="network mode: a Bittensor RPC endpoint (default: the public one)"
+    )
     p.add_argument("--state", default=str(Path.home() / ".ramcove" / "validator-state.json"))
     p.add_argument("--interval", type=float, default=30.0, help="seconds between cycles")
     p.add_argument("--once", action="store_true", help="run one cycle and exit")
@@ -170,30 +168,44 @@ def main(argv: list[str] | None = None) -> int:
             pin = PINNED_SIGNERS.get(network)
             if not pin:
                 raise CliError(f"no operator signing key is pinned for {network!r} in this build")
-            if not meta.get("simulated_chain"):
-                # reading the result needs the hotkey's signature, and submitting needs the hotkey too; loading a
-                # network hotkey and NetworkSubmitter come together with the network release
-                raise CliError(
-                    f"this release runs in simulation mode with development keys; network mode on {network} "
-                    "signs reads and submissions with your validator hotkey and comes with the release that pins "
-                    f"the operator's signing key for {network}"
+            if meta.get("simulated_chain"):
+                if not args.key_uri:
+                    raise CliError("simulation mode needs --key-uri, a development key")
+                kp = Keypair.create_from_uri(args.key_uri)
+                chain, submitter = SimulatedChain(client), SimulatedSubmitter(client, kp)
+            else:
+                if not (args.wallet and args.hotkey):
+                    raise CliError(
+                        f"network mode on {network} needs --wallet and --hotkey (your validator hotkey)"
+                    )
+                kp = load_wallet_hotkey(args.wallet, args.hotkey, Path(args.wallet_path))
+                endpoint = args.chain_endpoint or DEFAULT_ENDPOINTS.get(network)
+                if not endpoint:
+                    raise CliError(f"give --chain-endpoint for {network}")
+                chain = NetworkChain(endpoint, network, int(meta["netuid"]))
+                submitter = NetworkSubmitter(
+                    chain.reader.substrate,
+                    kp,
+                    int(meta["netuid"]),
+                    Path(args.state).with_suffix(".reveals.json"),
                 )
-            if not args.key_uri:
-                raise CliError("simulation mode needs --key-uri, a development key")
-            kp = Keypair.create_from_uri(args.key_uri)
             source = HttpSource(client, kp, network)
-            chain, submitter = SimulatedChain(client), SimulatedSubmitter(client, kp)
             log.info("validator %s on %s; operator signer pinned %s", submitter.hotkey, network, pin)
             state = State.load(Path(args.state))
             while True:
                 try:
+                    if isinstance(submitter, NetworkSubmitter):
+                        for note in submitter.reveal_due():
+                            log.info("%s", note)
                     _report(run_cycle(source, chain, submitter, state, pin, verify_sr25519))
-                except (CliError, httpx.HTTPError) as e:
+                except (CliError, NetworkError, httpx.HTTPError) as e:
                     log.warning("cycle failed: %s", e)
+                except Exception as e:  # noqa: BLE001 - a chain or connection error must not stop the validator
+                    log.warning("cycle failed: %s: %s", type(e).__name__, e)
                 if args.once:
                     return 0
                 time.sleep(args.interval)
-    except CliError as e:
+    except (CliError, NetworkError) as e:
         print(f"ramcove-validator: {e}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
