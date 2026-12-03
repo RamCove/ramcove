@@ -79,15 +79,17 @@ PLANS: dict[str, list[dict[str, Any]]] = {
     ],
     "full": [
         {
-            "key": "quality",
-            "name": "Question quality",
-            "what": "The patch answers this period's questions, graded against the champion.",
-        },
-        {
             "key": "reading",
             "name": "Capacity reading",
             "what": "The request rate steps up from the champion's score until a run misses the speed rule; "
             "if the first run misses, one run a step below measures how far below it is.",
+        },
+        {
+            "key": "quality",
+            "name": "Question quality",
+            "what": "Only for a patch whose reading clears the champion's score: it answers this period's "
+            "questions, graded against the champion.",
+            "conditional": True,
         },
         {
             "key": "winner_checks",
@@ -124,7 +126,7 @@ def step_index(stage: str, p: dict) -> int:
         done, total = p.get("done"), p.get("total")
         return 2 if total and done is not None and done >= total else 1
     if stage == "full":
-        if step == "reading":
+        if step in ("quality", "champion_answers"):
             return 1
         if step in WINNER_STEPS:
             return 2
@@ -238,12 +240,15 @@ def remaining_s(
             return now_left + SMOKE_S, None
         return now_left, None
     if stage == "full":
+        # the reading comes first; the quality pass and the winner checks follow only a reading that clears
+        # the rule, so they count toward "if it wins"
+        if_cleared = offline * SECONDS_PER_QUESTION + winner_s
         if i == 0:
             if not step:
-                return now_left + offline * SECONDS_PER_QUESTION + 2 * SEARCH_RUN_S, winner_s
-            return now_left + 2 * SEARCH_RUN_S, winner_s
+                return now_left + 2 * SEARCH_RUN_S, if_cleared
+            return now_left + SEARCH_RUN_S, if_cleared
         if i == 1:
-            return now_left + SEARCH_RUN_S, winner_s
+            return now_left, winner_s
         after = {
             "memory": SEARCH_RUN_S + CTL_RUN_S + LIVE_RUN_S + SOAK_RUN_S,
             "short_request": LIVE_RUN_S + SOAK_RUN_S,

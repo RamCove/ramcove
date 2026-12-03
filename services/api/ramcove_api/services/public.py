@@ -861,18 +861,6 @@ def workflow(profile) -> list[dict]:
             "states": ["screening", "rejected_screen"],
         },
         {
-            "key": "quality",
-            "name": "Question quality",
-            "what": (
-                f"The challenger answers all {offline:,} bank questions. Its answers are set against the "
-                "champion's answers to the same questions and against a frozen reference. Failing ends the "
-                "evaluation before any capacity is measured."
-            ),
-            "when": "First half of the evaluation",
-            "gpu_centi": QUALITY_CENTI + CHECK_CENTI,
-            "states": ["eval_queued", "evaluating"],
-        },
-        {
             "key": "reading",
             "name": "Capacity reading",
             "what": (
@@ -880,9 +868,9 @@ def workflow(profile) -> list[dict]:
                 "after every run that passes the gates. The reading is the last rate that passed; it stops "
                 "at the first run that fails."
             ),
-            "when": "Second half of the evaluation",
+            "when": "First part of the evaluation",
             "gpu_centi": RUN_CENTI,
-            "states": ["evaluating"],
+            "states": ["eval_queued", "evaluating"],
         },
         {
             "key": "rule",
@@ -895,6 +883,19 @@ def workflow(profile) -> list[dict]:
             "when": "As soon as the reading is in",
             "gpu_centi": 0,
             "states": ["evaluating", "not_promoted"],
+        },
+        {
+            "key": "quality",
+            "name": "Question quality",
+            "what": (
+                f"Only for a challenger whose reading clears the champion's score: it answers all {offline:,} "
+                "bank questions. Its answers are set against the champion's answers to the same questions and "
+                "against a frozen reference. Failing ends the evaluation; a challenger below the champion's "
+                "score cannot win whatever its answers are, so it skips this step."
+            ),
+            "when": "After a reading that clears the rule",
+            "gpu_centi": QUALITY_CENTI + CHECK_CENTI,
+            "states": ["evaluating"],
         },
         {
             "key": "winner_checks",

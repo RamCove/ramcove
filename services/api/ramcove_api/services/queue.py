@@ -739,7 +739,7 @@ def _record_readings(conn: Connection, job, readings: list[dict], cmp_id: str | 
         conn.execute(
             update(comparisons)
             .where(comparisons.c.id == cmp_row.id)
-            .values(status="void", void_reason="quality failed before any capacity reading")
+            .values(status="void", void_reason="no capacity reading was recorded")
         )
 
 
