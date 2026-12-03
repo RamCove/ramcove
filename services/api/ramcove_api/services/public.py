@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -124,6 +126,31 @@ def mask_hotkey(hk: str | None) -> str | None:
     return None if not hk else f"{hk[:6]}…{hk[-4:]}"
 
 
+# A network's hotkey -> UID map, read at most once a minute: the dashboard is polled, and a full map is one
+# chain read. The development chain lives in this database and is read directly.
+UID_CACHE_S = 60.0
+_uid_cache: dict[tuple[str, int], tuple[float, dict[str, int]]] = {}
+log = logging.getLogger(__name__)
+
+
+def hotkey_uids(ctx: AppContext, conn) -> dict[str, int]:
+    """Each registered hotkey's UID on the subnet, for display next to the masked hotkey. A chain that cannot
+    be read shows the last map (or none) rather than failing the page."""
+    if ctx.settings.simulated_chain:
+        return dict(ctx.chain(conn).hotkey_uid_map(ctx.settings.netuid)[1])
+    key = (ctx.settings.network, ctx.settings.netuid)
+    hit = _uid_cache.get(key)
+    if hit and time.monotonic() - hit[0] < UID_CACHE_S:
+        return hit[1]
+    try:
+        uids = dict(ctx.chain(conn).hotkey_uid_map(ctx.settings.netuid)[1])
+    except Exception as e:  # noqa: BLE001 - display only
+        log.warning("hotkey UIDs could not be read: %s", e)
+        uids = hit[1] if hit else {}
+    _uid_cache[key] = (time.monotonic(), uids)
+    return uids
+
+
 def job_run(job, profile, at) -> dict:
     """How long a job has run on its worker: from its lease to its result, or to now while it runs."""
     start = lease_started_at(job, profile) if job.status in ("leased", "done", "failed") else None
@@ -216,6 +243,7 @@ def overview(ctx: AppContext) -> dict:
             {
                 "version": c.version,
                 "author": mask_hotkey(c.author_hotkey),
+                "author_uid": hotkey_uids(ctx, conn).get(c.author_hotkey) if c.author_hotkey else None,
                 "status": c.status,
                 "capacity_milli_rps": c.capacity_milli_rps,
                 "capacity_measured": c.capacity_measured,
@@ -252,6 +280,9 @@ def overview(ctx: AppContext) -> dict:
             "champion": {
                 "version": champ.version,
                 "author": mask_hotkey(champ.author_hotkey),
+                "author_uid": hotkey_uids(ctx, conn).get(champ.author_hotkey)
+                if champ.author_hotkey
+                else None,
                 "is_baseline": champ.submission_id is None,
                 "status": champ.status,
                 "capacity_milli_rps": champ.capacity_milli_rps,
@@ -370,6 +401,7 @@ def queue_page(ctx: AppContext, kind: str = "admitted", cursor: str | None = Non
         rows = conn.execute(q.limit(limit + 1)).all()
         more = len(rows) > limit
         rows = rows[:limit]
+        uids = hotkey_uids(ctx, conn)
         items = []
         for r in rows:
             job = conn.execute(
@@ -382,6 +414,7 @@ def queue_page(ctx: AppContext, kind: str = "admitted", cursor: str | None = Non
                 {
                     "submission_id": r.id,
                     "hotkey": mask_hotkey(r.hotkey),
+                    "uid": uids.get(r.hotkey),
                     "lineage": r.lineage,
                     "state": r.state,
                     "state_label": STAGE_LABEL.get(r.state, r.state),
@@ -478,6 +511,7 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
             "state": shown["state"],
             "state_label": shown["state_label"],
             "hotkey": r.hotkey if privileged else mask_hotkey(r.hotkey),
+            "uid": hotkey_uids(ctx, conn).get(r.hotkey),
             "lineage": r.lineage,
             "profile_id": r.profile_id,
             "profile_version": r.profile_version,
@@ -928,6 +962,7 @@ def king_slots_view(conn, ctx: AppContext, profile_id: str) -> tuple[list[dict],
     """King of the hill, for public display: the five slots, who holds each (masked), its share of the miner
     allocation and whether it is paid. Also returns the full hotkey per occupied slot, for internal use."""
     excluded = set((ctx.setting(conn, "excluded_hotkeys", {}) or {}).get("hotkeys") or {})
+    uids = hotkey_uids(ctx, conn)
     queue = king_queue(conn, profile_id)
     shares = slot_shares(10_000, range(1, len(queue) + 1))
     view: list[dict] = []
@@ -941,6 +976,7 @@ def king_slots_view(conn, ctx: AppContext, profile_id: str) -> tuple[list[dict],
                 "slot": slot,
                 "version": k.version if k else None,
                 "author": mask_hotkey(k.author_hotkey) if k else None,
+                "author_uid": uids.get(k.author_hotkey) if k else None,
                 "status": k.status if k else "empty",
                 "share_bp": shares[slot],
                 "eligible": k is not None
@@ -1083,6 +1119,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
     with tx(ctx.engine) as conn:
         profile = ctx.profile(conn)
         champ = current_champion(conn, profile.profile_id)
+        uids = hotkey_uids(ctx, conn)
         counts = {g: 0 for g in DASHBOARD_GROUPS}
         for state, n in conn.execute(
             select(submissions.c.state, func.count())
@@ -1137,6 +1174,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                 {
                     "submission_id": r.id,
                     "hotkey": mask_hotkey(r.hotkey),
+                    "uid": uids.get(r.hotkey),
                     "lineage": r.lineage,
                     # public lists name a submission by its lineage; a description only once it is a champion
                     "method": (art.manifest.get("title") or art.manifest.get("method"))
@@ -1189,6 +1227,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                 r.hotkey,
                 {
                     "hotkey": mask_hotkey(r.hotkey),
+                    "uid": uids.get(r.hotkey),
                     "submissions": 0,
                     "promoted": 0,
                     "rejected": 0,
@@ -1225,6 +1264,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             "champion": {
                 "version": champ.version,
                 "author": mask_hotkey(champ.author_hotkey),
+                "author_uid": uids.get(champ.author_hotkey) if champ.author_hotkey else None,
                 "is_baseline": champ.author_hotkey is None,
                 "capacity_milli_rps": champ.capacity_milli_rps,
                 "bound_gain_ppm": champ.bound_gain_ppm,
