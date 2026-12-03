@@ -126,6 +126,58 @@ def mask_hotkey(hk: str | None) -> str | None:
     return None if not hk else f"{hk[:6]}…{hk[-4:]}"
 
 
+# A challenger that misses the speed rule at every rate it is tried at has no measured capacity: it is stored as
+# 0 req/s, a gain of -100%. What is known is an upper bound: its capacity is below the lowest rate it was tried at.
+BELOW_CHAMPION_PPM = -1_000_000
+
+
+def below_bound(reading: dict | None, grid_step_ppm: int) -> tuple[int, int] | None:
+    """For a reading in which no rate passed: the lowest rate it was tried at (milli-req/s) and the gain that rate
+    stands for against the champion's score. The challenger's capacity, and its gain, are below both."""
+    if not reading or reading.get("challenger_milli_rps") or not reading.get("trace"):
+        return None
+    champion = reading.get("champion_milli_rps") or 0
+    if champion <= 0:
+        return None
+    factor = (1 + grid_step_ppm / 1e6) ** min(int(step[0]) for step in reading["trace"])
+    return int(round(champion * factor)), int(round((factor - 1) * 1e6))
+
+
+def _result(raw) -> dict:
+    if isinstance(raw, dict):
+        return raw
+    try:
+        return json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return {}
+
+
+def _below_gains(conn, profile) -> dict[str, int]:
+    """By submission id, the gain bound of each submission whose reading found no passing rate."""
+    ids = [
+        sid
+        for (sid,) in conn.execute(
+            select(submissions.c.id).where(
+                submissions.c.profile_id == profile.profile_id,
+                submissions.c.bound_gain_ppm <= BELOW_CHAMPION_PPM,
+            )
+        )
+    ]
+    if not ids:
+        return {}
+    out: dict[str, int] = {}
+    for sid, raw in conn.execute(
+        select(jobs.c.submission_id, jobs.c.result)
+        .where(jobs.c.submission_id.in_(ids), jobs.c.stage == "full", jobs.c.status == "done")
+        .order_by(jobs.c.created_at)
+    ):
+        readings = _result(raw).get("readings") or []
+        bound = below_bound(readings[0], profile.replacement.grid_step_ppm) if readings else None
+        if bound:
+            out[sid] = bound[1]
+    return out
+
+
 # A network's hotkey -> UID map, read at most once a minute: the dashboard is polled, and a full map is one
 # chain read. The development chain lives in this database and is read directly.
 UID_CACHE_S = 60.0
@@ -479,6 +531,21 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
         reps = conn.execute(select(reports).where(reports.c.submission_id == sub_id)).all()
         profile = ctx.profile_by_hash(conn, r.rule_hash)
         champ = current_champion(conn, r.profile_id)
+        # a reading that found no passing rate: the lowest rate it was tried at, from the job's signed readings
+        readings_of = {j.id: _result(j.result).get("readings") or [] for j in js}
+        seen: dict[str, int] = {}
+        bounds: dict[str, tuple[int, int] | None] = {}
+        for c in cmps:
+            if c.status != "measured":
+                continue
+            i = seen.get(c.job_id, 0)
+            seen[c.job_id] = i + 1
+            rds = readings_of.get(c.job_id) or []
+            bounds[c.id] = (
+                below_bound(rds[i], profile.replacement.grid_step_ppm)
+                if c.challenger_milli_rps == 0 and i < len(rds)
+                else None
+            )
         at = now()
         runs = {
             j.id: job_run(
@@ -525,6 +592,9 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
             "current_champion_version": champ.version,
             "first_gain_ppm": None if r.state in GAIN_HELD_STATES else r.first_gain_ppm,
             "bound_gain_ppm": None if r.state in GAIN_HELD_STATES else r.bound_gain_ppm,
+            "gain_below_ppm": None
+            if r.state in GAIN_HELD_STATES
+            else next((b[1] for b in bounds.values() if b), None),
             "margin_ppm": profile.replacement.delta_ppm,
             "grid_step_ppm": profile.replacement.grid_step_ppm,
             "clear_win_ppm": profile.replacement.clear_win_ppm,
@@ -574,6 +644,12 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
                     "beacon_simulated": c.beacon_simulated,
                     "void_reason": c.void_reason,
                     "challenger_milli_rps": None if r.state in GAIN_HELD_STATES else c.challenger_milli_rps,
+                    "below_milli_rps": None
+                    if r.state in GAIN_HELD_STATES or not bounds.get(c.id)
+                    else bounds[c.id][0],
+                    "below_gain_ppm": None
+                    if r.state in GAIN_HELD_STATES or not bounds.get(c.id)
+                    else bounds[c.id][1],
                     "champion_milli_rps": c.champion_milli_rps,
                 }
                 for c in cmps
@@ -1120,6 +1196,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
         profile = ctx.profile(conn)
         champ = current_champion(conn, profile.profile_id)
         uids = hotkey_uids(ctx, conn)
+        below = _below_gains(conn, profile)
         counts = {g: 0 for g in DASHBOARD_GROUPS}
         for state, n in conn.execute(
             select(submissions.c.state, func.count())
@@ -1203,6 +1280,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                     },
                     "first_gain_ppm": None if r.state in GAIN_HELD_STATES else r.first_gain_ppm,
                     "bound_gain_ppm": None if r.state in GAIN_HELD_STATES else r.bound_gain_ppm,
+                    "gain_below_ppm": None if r.state in GAIN_HELD_STATES else below.get(r.id),
                     "run_time": run_summary(runs.get(r.id, [])),
                     "outcome": shown["outcome"] if shown["outcome"]["code"] else None,
                     "created_at": r.created_at,
@@ -1232,6 +1310,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
                     "promoted": 0,
                     "rejected": 0,
                     "best_bound_gain_ppm": None,
+                    "best_gain_below_ppm": None,
                 },
             )
             m["submissions"] += 1
@@ -1243,6 +1322,9 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             if r.bound_gain_ppm is not None and r.state not in GAIN_HELD_STATES:
                 best = m["best_bound_gain_ppm"]
                 m["best_bound_gain_ppm"] = r.bound_gain_ppm if best is None else max(best, r.bound_gain_ppm)
+                if r.id in below:
+                    bb = m["best_gain_below_ppm"]
+                    m["best_gain_below_ppm"] = below[r.id] if bb is None else max(bb, below[r.id])
         champ_hotkey = champ.author_hotkey if champ else None
         kings, holders = king_slots_view(conn, ctx, profile.profile_id)
         slots_of = {hk: sorted(s for s, h in holders.items() if h == hk) for hk in set(holders.values())}
