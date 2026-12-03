@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import logging
+import re
 import time
 from datetime import timedelta
 from typing import Any
@@ -13,7 +14,7 @@ from typing import Any
 from ramcove_protocol.reservation import can_admit
 from ramcove_protocol.state import ACTIVE, TERMINAL, S
 from ramcove_protocol.weights import KING_SLOTS, slot_shares
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, case, false, func, or_, select
 
 from ..config import ROOT
 from ..store.db import now, tx
@@ -1189,6 +1190,311 @@ def shown_state(r, rolled: dict[str, int]) -> dict:
     }
 
 
+# ------------------------------------------------------------------ searchable lists
+#
+# The dashboard carries only the latest submissions and the leading miners. These lists cover every one of
+# them, a page at a time, searched, filtered and sorted in the database.
+
+# What each filter covers, by the state a row shows. In review and held results both show "Finalizing", so
+# they always share a filter. A rolled-back champion is a promoted row shown as rolled back: it is filtered by
+# id, out of "king" and into "closed".
+LIST_STATUSES: dict[str, frozenset[str]] = {
+    "queued": DASHBOARD_GROUPS["waiting"] | {S.ADMITTED.value},
+    "screening": frozenset({S.SCREENING.value}),
+    "evaluating": frozenset(
+        {
+            S.EVAL_QUEUED.value,
+            S.EVALUATING.value,
+            S.REPRODUCE_QUEUED.value,
+            S.REPRODUCING.value,
+            S.IN_REVIEW.value,
+            S.RESULT_HELD.value,
+            S.READY_FOR_PROMOTION.value,
+        }
+    ),
+    "king": DASHBOARD_GROUPS["promoted"],
+    "rejected": DASHBOARD_GROUPS["rejected"],
+    "closed": DASHBOARD_GROUPS["closed"],
+}
+LIST_SORTS = ("updated", "newest", "oldest", "gain")
+MINER_SORTS = ("rank", "sent", "won", "gain")
+SEARCH_MAX = 120
+
+# a gain that is not public yet sorts as no gain, so a row's place never hints at it
+_PUBLIC_GAIN = case(
+    (submissions.c.state.in_(sorted(GAIN_HELD_STATES)), None),
+    else_=func.coalesce(submissions.c.bound_gain_ppm, submissions.c.first_gain_ppm),
+)
+_LIST_ORDER = {
+    "updated": (submissions.c.updated_at.desc(), submissions.c.id),
+    "newest": (submissions.c.created_at.desc(), submissions.c.id),
+    "oldest": (submissions.c.created_at.asc(), submissions.c.id),
+    "gain": (_PUBLIC_GAIN.desc().nulls_last(), submissions.c.updated_at.desc(), submissions.c.id),
+}
+
+_UID_QUERY = re.compile(r"^(?:uid\s*[:#]?\s*|#)(\d{1,5})$", re.IGNORECASE)
+_SS58 = "1-9A-HJ-NP-Za-km-z"
+# a masked hotkey as the site shows it, "5HGkkh…cgch" (or typed with three dots)
+_MASKED_QUERY = re.compile(rf"^([{_SS58}]{{2,}})\s*(?:…|\.{{2,3}})\s*([{_SS58}]{{2,}})$")
+
+
+def _like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _search(q: str) -> tuple[str, Any] | None:
+    """What a search box query asks for: ("uid", n), ("masked", (head, tail)) or ("text", q)."""
+    q = (q or "").strip()[:SEARCH_MAX]
+    if not q:
+        return None
+    if m := _UID_QUERY.match(q):
+        return "uid", int(m.group(1))
+    if m := _MASKED_QUERY.match(q):
+        return "masked", (m.group(1), m.group(2))
+    return "text", q
+
+
+def _hotkey_matches(hk: str | None, uid: int | None, query: tuple[str, Any]) -> bool:
+    kind, v = query
+    if kind == "uid":
+        return uid == v
+    if kind == "masked":
+        return bool(hk) and hk.startswith(v[0]) and hk.endswith(v[1])
+    return bool(hk) and len(v) >= 3 and hk.startswith(v) or (v.isdigit() and uid == int(v))
+
+
+def _search_clause(query: tuple[str, Any] | None, uids: dict[str, int]):
+    """Rows matching a search: by submission id or lineage (any part, any case), by hotkey (its start, the
+    full key, or the masked form), or by UID ("uid 3", "#3", or a bare number)."""
+    if query is None:
+        return None
+    kind, v = query
+    col = submissions.c
+    if kind == "uid":
+        hks = [hk for hk, u in uids.items() if u == v]
+        return col.hotkey.in_(hks) if hks else false()
+    if kind == "masked":
+        return and_(
+            col.hotkey.like(_like(v[0]) + "%", escape="\\"), col.hotkey.like("%" + _like(v[1]), escape="\\")
+        )
+    pat = "%" + _like(v) + "%"
+    parts = [col.id.ilike(pat, escape="\\"), col.lineage.ilike(pat, escape="\\")]
+    if len(v) >= 3:
+        parts.append(col.hotkey.like(_like(v) + "%", escape="\\"))
+    if v.isdigit():
+        hks = [hk for hk, u in uids.items() if u == int(v)]
+        if hks:
+            parts.append(col.hotkey.in_(hks))
+    return or_(*parts)
+
+
+def _status_clause(status: str, rolled: dict[str, int]):
+    if status not in LIST_STATUSES:
+        return None  # "all"
+    clause = submissions.c.state.in_(sorted(LIST_STATUSES[status]))
+    ids = list(rolled)
+    if status == "king" and ids:
+        clause = and_(clause, submissions.c.id.not_in(ids))
+    if status == "closed" and ids:
+        clause = or_(clause, and_(submissions.c.state == S.PROMOTED.value, submissions.c.id.in_(ids)))
+    return clause
+
+
+def _page(total: int, page: int, size: int) -> tuple[int, int]:
+    pages = max(1, -(-total // size))
+    return min(max(1, page), pages), pages
+
+
+def submissions_page(
+    ctx: AppContext, status: str = "all", q: str = "", sort: str = "updated", page: int = 1, size: int = 25
+) -> dict:
+    """One page of the public submission list, over every submission: filtered by status, searched, sorted.
+    Rows are the dashboard's own list entries (public fields only, masked hotkeys)."""
+    sort = sort if sort in LIST_SORTS else "updated"
+    size = min(max(1, size), 100)
+    query = _search(q)
+    with tx(ctx.engine) as conn:
+        profile = ctx.profile(conn)
+        uids = hotkey_uids(ctx, conn)
+        rolled = rolled_back_versions(conn)
+        where = [submissions.c.profile_id == profile.profile_id]
+        where += [c for c in (_status_clause(status, rolled), _search_clause(query, uids)) if c is not None]
+        total = conn.execute(select(func.count()).select_from(submissions).where(*where)).scalar() or 0
+        page, pages = _page(total, page, size)
+        rows = conn.execute(
+            select(submissions)
+            .where(*where)
+            .order_by(*_LIST_ORDER[sort])
+            .limit(size)
+            .offset((page - 1) * size)
+        ).all()
+        items = _list_items(ctx, conn, profile, rows, uids, _below_gains(conn, profile), rolled, now())
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "pages": pages,
+        "size": size,
+        "status": status if status in LIST_STATUSES else "all",
+        "q": (q or "").strip()[:SEARCH_MAX],
+        "sort": sort,
+    }
+
+
+def miners_page(ctx: AppContext, q: str = "", sort: str = "rank", page: int = 1, size: int = 25) -> dict:
+    """One page of every miner's record, searched by hotkey or UID and sorted: by rank (king slots, wins, best
+    gain), by submissions sent, by wins, or by best final gain."""
+    sort = sort if sort in MINER_SORTS else "rank"
+    size = min(max(1, size), 100)
+    query = _search(q)
+    with tx(ctx.engine) as conn:
+        profile = ctx.profile(conn)
+        champ = current_champion(conn, profile.profile_id)
+        uids = hotkey_uids(ctx, conn)
+        _, holders = king_slots_view(conn, ctx, profile.profile_id)
+        board = _miner_records(
+            conn, profile, uids, _below_gains(conn, profile), rolled_back_versions(conn), champ, holders
+        )
+    if query is not None:
+        board = [(hk, m) for hk, m in board if _hotkey_matches(hk, m["uid"], query)]
+    records = [m for _, m in board]
+    if sort == "sent":
+        records.sort(key=lambda m: -m["submissions"])
+    elif sort == "won":
+        records.sort(key=lambda m: -m["promoted"])
+    elif sort == "gain":
+        records.sort(
+            key=lambda m: -(m["best_bound_gain_ppm"] if m["best_bound_gain_ppm"] is not None else -(10**9))
+        )
+    page, pages = _page(len(records), page, size)
+    return {
+        "items": records[(page - 1) * size : page * size],
+        "total": len(records),
+        "page": page,
+        "pages": pages,
+        "size": size,
+        "q": (q or "").strip()[:SEARCH_MAX],
+        "sort": sort,
+    }
+
+
+def _list_items(ctx: AppContext, conn, profile, rows, uids, below, rolled, at) -> list[dict]:
+    """The public list entry of each submission row: masked hotkey, public state, live stage, run time, and the
+    gain only once it is final."""
+    shas = {r.artifact_sha256 for r in rows if r.artifact_sha256}
+    arts = (
+        {a.sha256: a for a in conn.execute(select(artifacts).where(artifacts.c.sha256.in_(shas)))}
+        if shas
+        else {}
+    )
+    ids = [r.id for r in rows]
+    live_jobs = {}
+    runs: dict[str, list] = {}
+    rule_profiles = {profile.rule_hash(): profile}
+    if ids:
+        for j in conn.execute(select(jobs).where(jobs.c.submission_id.in_(ids)).order_by(jobs.c.created_at)):
+            if j.status in ("queued", "leased"):
+                live_jobs.setdefault(j.submission_id, j)
+            if j.rule_hash and j.rule_hash not in rule_profiles:
+                rule_profiles[j.rule_hash] = ctx.profile_by_hash(conn, j.rule_hash)
+            job_profile = rule_profiles.get(j.rule_hash or "", profile)
+            runs.setdefault(j.submission_id, []).append((j.stage, job_run(j, job_profile, at)))
+    items = []
+    for r in rows:
+        art = arts.get(r.artifact_sha256)
+        job = live_jobs.get(r.id)
+        shown = shown_state(r, rolled)
+        items.append(
+            {
+                "submission_id": r.id,
+                "hotkey": mask_hotkey(r.hotkey),
+                "uid": uids.get(r.hotkey),
+                "lineage": r.lineage,
+                # public lists name a submission by its lineage; a description only once it is a champion
+                "method": (art.manifest.get("title") or art.manifest.get("method"))
+                if art and r.state == "promoted"
+                else None,
+                "mechanism": art.manifest.get("mechanism") if art and r.state == "promoted" else None,
+                "trusted_fixture": art.trusted_fixture if art else None,
+                "state": shown["state"],
+                "state_label": shown["state_label"],
+                "group": dashboard_group(shown["state"]),
+                "current_stage": None
+                if job is None
+                else {
+                    "stage": job.stage,
+                    "status": job.status,
+                    "worker": job.lease_worker if job.status == "leased" else None,
+                    "progress": job.progress,
+                    "progress_label": progress_label(job.progress),
+                    "progress_at": job.progress_at,
+                    # while leased, updated_at is the lease time (progress events do not touch it)
+                    "timeline": running_view(
+                        job.stage, job.progress, job.progress_at, job.updated_at, at, profile
+                    )
+                    if job.status == "leased"
+                    else None,
+                },
+                "first_gain_ppm": None if r.state in GAIN_HELD_STATES else r.first_gain_ppm,
+                "bound_gain_ppm": None if r.state in GAIN_HELD_STATES else r.bound_gain_ppm,
+                "gain_below_ppm": None if r.state in GAIN_HELD_STATES else below.get(r.id),
+                "run_time": run_summary(runs.get(r.id, [])),
+                "outcome": shown["outcome"] if shown["outcome"]["code"] else None,
+                "created_at": r.created_at,
+                "updated_at": r.updated_at,
+            }
+        )
+    return items
+
+
+def _miner_records(conn, profile, uids, below, rolled, champ, holders) -> list[tuple[str | None, dict]]:
+    """Every miner's record, by full hotkey, best first: king slots, then wins, then best gain. The records
+    carry only public fields (masked hotkey, UID, counts, the best final gain)."""
+    miners: dict[str, dict] = {}
+    for r in conn.execute(
+        select(
+            submissions.c.id, submissions.c.hotkey, submissions.c.state, submissions.c.bound_gain_ppm
+        ).where(submissions.c.profile_id == profile.profile_id)
+    ):
+        m = miners.setdefault(
+            r.hotkey,
+            {
+                "hotkey": mask_hotkey(r.hotkey),
+                "uid": uids.get(r.hotkey),
+                "submissions": 0,
+                "promoted": 0,
+                "rejected": 0,
+                "best_bound_gain_ppm": None,
+                "best_gain_below_ppm": None,
+            },
+        )
+        m["submissions"] += 1
+        if r.id in rolled:  # rolled back: neither a promotion nor a gain that stands
+            continue
+        group = dashboard_group(r.state)
+        if group in ("promoted", "rejected"):
+            m[group] += 1
+        if r.bound_gain_ppm is not None and r.state not in GAIN_HELD_STATES:
+            best = m["best_bound_gain_ppm"]
+            m["best_bound_gain_ppm"] = r.bound_gain_ppm if best is None else max(best, r.bound_gain_ppm)
+            if r.id in below:
+                bb = m["best_gain_below_ppm"]
+                m["best_gain_below_ppm"] = below[r.id] if bb is None else max(bb, below[r.id])
+    champ_hotkey = champ.author_hotkey if champ else None
+    slots_of = {hk: sorted(s for s, h in holders.items() if h == hk) for hk in set(holders.values())}
+    board = sorted(
+        miners.items(),
+        key=lambda kv: (
+            min(slots_of.get(kv[0]) or [KING_SLOTS + 1]),
+            -kv[1]["promoted"],
+            -(kv[1]["best_bound_gain_ppm"] or -(10**9)),
+        ),
+    )
+    return [
+        (hk, {**m, "is_champion": hk == champ_hotkey, "king_slots": slots_of.get(hk, [])}) for hk, m in board
+    ]
+
+
 def dashboard(ctx: AppContext, limit: int = 80) -> dict:
     """Everything a miner needs at a glance: the champion, where every submission stands, why the
     rejected ones ended, and how each miner is doing. Public fields only; hotkeys are masked."""
@@ -1197,14 +1503,18 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
         champ = current_champion(conn, profile.profile_id)
         uids = hotkey_uids(ctx, conn)
         below = _below_gains(conn, profile)
+        by_state = dict(
+            conn.execute(
+                select(submissions.c.state, func.count())
+                .where(submissions.c.profile_id == profile.profile_id)
+                .group_by(submissions.c.state)
+            ).all()
+        )
         counts = {g: 0 for g in DASHBOARD_GROUPS}
-        for state, n in conn.execute(
-            select(submissions.c.state, func.count())
-            .where(submissions.c.profile_id == profile.profile_id)
-            .group_by(submissions.c.state)
-        ):
+        for state, n in by_state.items():
             counts[dashboard_group(state)] += n
         rolled = rolled_back_versions(conn)
+        n_rolled = 0
         if rolled:  # rolled back: no longer counted with the kings
             n_rolled = conn.execute(
                 select(func.count()).where(
@@ -1215,127 +1525,33 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             ).scalar()
             counts["promoted"] -= n_rolled
             counts["closed"] += n_rolled
+        list_counts = {k: sum(by_state.get(s, 0) for s in v) for k, v in LIST_STATUSES.items()}
+        list_counts["king"] -= n_rolled
+        list_counts["closed"] += n_rolled
+        list_counts["all"] = sum(by_state.values())
         rows = conn.execute(
             select(submissions)
             .where(submissions.c.profile_id == profile.profile_id)
             .order_by(submissions.c.updated_at.desc(), submissions.c.id)
             .limit(limit)
         ).all()
-        shas = {r.artifact_sha256 for r in rows if r.artifact_sha256}
-        arts = (
-            {a.sha256: a for a in conn.execute(select(artifacts).where(artifacts.c.sha256.in_(shas)))}
-            if shas
-            else {}
-        )
-        ids = [r.id for r in rows]
-        live_jobs = {}
-        runs: dict[str, list] = {}
         at = now()
-        rule_profiles = {profile.rule_hash(): profile}
-        if ids:
-            for j in conn.execute(
-                select(jobs).where(jobs.c.submission_id.in_(ids)).order_by(jobs.c.created_at)
-            ):
-                if j.status in ("queued", "leased"):
-                    live_jobs.setdefault(j.submission_id, j)
-                if j.rule_hash and j.rule_hash not in rule_profiles:
-                    rule_profiles[j.rule_hash] = ctx.profile_by_hash(conn, j.rule_hash)
-                job_profile = rule_profiles.get(j.rule_hash or "", profile)
-                runs.setdefault(j.submission_id, []).append((j.stage, job_run(j, job_profile, at)))
-        items = []
-        for r in rows:
-            art = arts.get(r.artifact_sha256)
-            job = live_jobs.get(r.id)
-            shown = shown_state(r, rolled)
-            items.append(
-                {
-                    "submission_id": r.id,
-                    "hotkey": mask_hotkey(r.hotkey),
-                    "uid": uids.get(r.hotkey),
-                    "lineage": r.lineage,
-                    # public lists name a submission by its lineage; a description only once it is a champion
-                    "method": (art.manifest.get("title") or art.manifest.get("method"))
-                    if art and r.state == "promoted"
-                    else None,
-                    "mechanism": art.manifest.get("mechanism") if art and r.state == "promoted" else None,
-                    "trusted_fixture": art.trusted_fixture if art else None,
-                    "state": shown["state"],
-                    "state_label": shown["state_label"],
-                    "group": dashboard_group(shown["state"]),
-                    "current_stage": None
-                    if job is None
-                    else {
-                        "stage": job.stage,
-                        "status": job.status,
-                        "worker": job.lease_worker if job.status == "leased" else None,
-                        "progress": job.progress,
-                        "progress_label": progress_label(job.progress),
-                        "progress_at": job.progress_at,
-                        # while leased, updated_at is the lease time (progress events do not touch it)
-                        "timeline": running_view(
-                            job.stage, job.progress, job.progress_at, job.updated_at, at, profile
-                        )
-                        if job.status == "leased"
-                        else None,
-                    },
-                    "first_gain_ppm": None if r.state in GAIN_HELD_STATES else r.first_gain_ppm,
-                    "bound_gain_ppm": None if r.state in GAIN_HELD_STATES else r.bound_gain_ppm,
-                    "gain_below_ppm": None if r.state in GAIN_HELD_STATES else below.get(r.id),
-                    "run_time": run_summary(runs.get(r.id, [])),
-                    "outcome": shown["outcome"] if shown["outcome"]["code"] else None,
-                    "created_at": r.created_at,
-                    "updated_at": r.updated_at,
-                }
-            )
-        reasons: dict[str, dict] = {}
-        for r in rows:
-            if dashboard_group(r.state) == "rejected" and r.outcome_code:
-                entry = reasons.setdefault(
-                    r.outcome_code, {"code": r.outcome_code, "count": 0, "example": None}
+        items = _list_items(ctx, conn, profile, rows, uids, below, rolled, at)
+        # over every rejected submission, not only the latest ones listed
+        reasons = [
+            {"code": code, "count": n, "example": example}
+            for code, n, example in conn.execute(
+                select(submissions.c.outcome_code, func.count(), func.min(submissions.c.outcome_summary))
+                .where(
+                    submissions.c.profile_id == profile.profile_id,
+                    submissions.c.state.in_(sorted(DASHBOARD_GROUPS["rejected"])),
+                    submissions.c.outcome_code.is_not(None),
                 )
-                entry["count"] += 1
-                entry["example"] = entry["example"] or r.outcome_summary
-        miners: dict[str, dict] = {}
-        for r in conn.execute(
-            select(
-                submissions.c.id, submissions.c.hotkey, submissions.c.state, submissions.c.bound_gain_ppm
-            ).where(submissions.c.profile_id == profile.profile_id)
-        ):
-            m = miners.setdefault(
-                r.hotkey,
-                {
-                    "hotkey": mask_hotkey(r.hotkey),
-                    "uid": uids.get(r.hotkey),
-                    "submissions": 0,
-                    "promoted": 0,
-                    "rejected": 0,
-                    "best_bound_gain_ppm": None,
-                    "best_gain_below_ppm": None,
-                },
+                .group_by(submissions.c.outcome_code)
             )
-            m["submissions"] += 1
-            if r.id in rolled:  # rolled back: neither a promotion nor a gain that stands
-                continue
-            group = dashboard_group(r.state)
-            if group in ("promoted", "rejected"):
-                m[group] += 1
-            if r.bound_gain_ppm is not None and r.state not in GAIN_HELD_STATES:
-                best = m["best_bound_gain_ppm"]
-                m["best_bound_gain_ppm"] = r.bound_gain_ppm if best is None else max(best, r.bound_gain_ppm)
-                if r.id in below:
-                    bb = m["best_gain_below_ppm"]
-                    m["best_gain_below_ppm"] = below[r.id] if bb is None else max(bb, below[r.id])
-        champ_hotkey = champ.author_hotkey if champ else None
+        ]
         kings, holders = king_slots_view(conn, ctx, profile.profile_id)
-        slots_of = {hk: sorted(s for s, h in holders.items() if h == hk) for hk in set(holders.values())}
-        leaderboard = sorted(
-            miners.items(),
-            key=lambda kv: (
-                min(slots_of.get(kv[0]) or [KING_SLOTS + 1]),
-                -kv[1]["promoted"],
-                -(kv[1]["best_bound_gain_ppm"] or -(10**9)),
-            ),
-        )
+        leaderboard = _miner_records(conn, profile, uids, below, rolled, champ, holders)
         return {
             "profile": {
                 "id": profile.profile_id,
@@ -1364,11 +1580,10 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             "running": running_calibrations(conn, profile, at)
             + [i for i in items if i["current_stage"] and i["current_stage"].get("status") == "leased"],
             "items": items,
-            "rejection_reasons": sorted(reasons.values(), key=lambda e: -e["count"]),
-            "miners": [
-                {**m, "is_champion": hk == champ_hotkey, "king_slots": slots_of.get(hk, [])}
-                for hk, m in leaderboard
-            ][:20],
+            "rejection_reasons": sorted(reasons, key=lambda e: (-e["count"], e["code"])),
+            "list_counts": list_counts,
+            "miners": [m for _, m in leaderboard][:20],
+            "miners_total": len(leaderboard),
             "simulated": True,
             "generated_at": now(),
         }

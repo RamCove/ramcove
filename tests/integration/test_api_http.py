@@ -222,6 +222,22 @@ def test_lock_contention_is_a_retryable_busy_answer_not_an_internal_error(app_ct
     assert "reference" not in r.json()["error"]
 
 
+def test_the_submission_and_miner_lists_page_through_public_fields_only(client):
+    r = client.get("/v1/submissions", params={"status": "all", "q": "", "sort": "gain", "page": 1, "size": 5})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert {"items", "total", "page", "pages", "size", "status", "q", "sort"} <= set(d)
+    assert len(d["items"]) <= 5 and d["total"] >= len(d["items"])
+    for item in d["items"]:
+        assert item["hotkey"] is None or "\u2026" in item["hotkey"]  # masked
+    assert client.get("/v1/submissions", params={"status": "bogus"}).status_code == 422
+    assert client.get("/v1/submissions", params={"size": 500}).status_code == 422
+    assert client.get("/v1/submissions", params={"q": "x" * 200}).status_code == 422
+    m = client.get("/v1/miners", params={"sort": "sent"})
+    assert m.status_code == 200 and all("\u2026" in x["hotkey"] for x in m.json()["items"])
+    assert client.get("/v1/miners", params={"sort": "bogus"}).status_code == 422
+
+
 def test_dashboard_groups_every_submission_and_shows_only_public_fields(client):
     r = client.get("/v1/dashboard")
     assert r.status_code == 200

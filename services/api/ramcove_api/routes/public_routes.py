@@ -57,6 +57,32 @@ def queue(
     return public.queue_page(ctx, kind, cursor, limit)
 
 
+@router.get("/submissions")
+def submissions(
+    status: str = Query("all", pattern="^(all|queued|screening|evaluating|king|rejected|closed)$"),
+    q: str = Query("", max_length=public.SEARCH_MAX),
+    sort: str = Query("updated", pattern="^(updated|newest|oldest|gain)$"),
+    page: int = Query(1, ge=1, le=100_000),
+    size: int = Query(25, ge=1, le=100),
+    ctx: AppContext = Depends(get_ctx),
+) -> dict:
+    """Every submission, a page at a time: filtered by status, searched by submission id, lineage, hotkey or
+    UID, and sorted by latest activity, newest, oldest or gain."""
+    return public.submissions_page(ctx, status, q, sort, page, size)
+
+
+@router.get("/miners")
+def miners(
+    q: str = Query("", max_length=public.SEARCH_MAX),
+    sort: str = Query("rank", pattern="^(rank|sent|won|gain)$"),
+    page: int = Query(1, ge=1, le=100_000),
+    size: int = Query(25, ge=1, le=100),
+    ctx: AppContext = Depends(get_ctx),
+) -> dict:
+    """Every miner's record, a page at a time: searched by hotkey or UID and sorted."""
+    return public.miners_page(ctx, q, sort, page, size)
+
+
 @router.get("/submissions/{submission_id}")
 def submission(
     submission_id: str, ctx: AppContext = Depends(get_ctx), sess: dict | None = Depends(session)
