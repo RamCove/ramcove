@@ -178,10 +178,10 @@ def quality_verdict(ev: QualityEvidence, rule: QualityRule) -> QualityVerdict:
 
 @dataclass(frozen=True)
 class GateSet:
-    """Pass/fail checks. ``None`` means the check did not run: the winner checks run only for a challenger
-    whose readings clear the rule."""
+    """Pass/fail checks. ``None`` means the check did not run: offline quality and the winner checks run only
+    for a challenger whose readings clear the rule."""
 
-    offline_quality: bool
+    offline_quality: bool | None
     capacity_reading: bool | None = None
     band_attainment: bool | None = None
     accuracy_under_load: bool | None = None
