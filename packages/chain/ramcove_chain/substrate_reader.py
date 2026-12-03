@@ -33,6 +33,11 @@ class SubstrateReader:
         self._s = SubstrateInterface(url=url, ws_options={"timeout": timeout_s})
         require_identity(identity, self.genesis_hash())
 
+    @property
+    def substrate(self) -> SubstrateInterface:
+        """The connection, already checked against the network's genesis hash."""
+        return self._s
+
     def genesis_hash(self) -> str:
         return str(self._s.get_block_hash(0))
 
