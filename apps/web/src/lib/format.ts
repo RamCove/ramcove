@@ -29,6 +29,23 @@ export function gain(ppm: number | null | undefined, digits = 1): string {
   return `${pct >= 0 ? "+" : ""}${pct.toFixed(digits)}%`;
 }
 
+/** A gain, or, for a challenger whose every speed run missed, its bound: "< -2.9%" (its gain is below the one
+ *  the lowest rate it was tried at stands for). "below champion" only when even that bound is unknown. */
+export function gainOrBelow(
+  ppm: number | null | undefined,
+  belowPpm: number | null | undefined,
+): string {
+  if (
+    ppm !== null &&
+    ppm !== undefined &&
+    ppm <= BELOW_CHAMPION_PPM &&
+    belowPpm !== null &&
+    belowPpm !== undefined
+  )
+    return `< ${gain(belowPpm)}`;
+  return gain(ppm);
+}
+
 /** milli requests per second -> "1.250 req/s" */
 export function rps(milli: number | null | undefined, digits = 3): string {
   if (!milli) return "—";
