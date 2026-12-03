@@ -64,7 +64,7 @@ const WORKFLOW: { name: string; cost: string; what: string; why: string }[] = [
   {
     name: "Promotion",
     cost: "6.51 GPU-h, reserve",
-    what: "In admission order. The champion's code is published and its score measured again on every worker.",
+    what: "In admission order. The champion's code is published. It keeps the score it won with: nothing is measured again.",
     why: "The next challenger is judged against a fresh number measured on the worker that will judge it.",
   },
 ];

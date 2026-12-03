@@ -550,16 +550,6 @@ export default async function CompetitionPage() {
               <Td>winners only, from the reserve</Td>
             </tr>
             <tr>
-              <Td>new champion&apos;s missing baselines</Td>
-              <Td className="num whitespace-nowrap">
-                {centiHours(p.envelope.recalibration_on_promotion)}
-              </Td>
-              <Td>
-                at most, only where its winner checks did not measure them;
-                its score is never measured again
-              </Td>
-            </tr>
-            <tr>
               <Td>champion&apos;s answers to a new bank</Td>
               <Td className="num whitespace-nowrap">
                 {centiHours(p.envelope.champion_answers_per_bank)}

@@ -913,11 +913,11 @@ def workflow(profile) -> list[dict]:
             "key": "promotion",
             "name": "Promotion",
             "what": (
-                "The new champion's code is published, the weight plan is written, and the champion's "
-                "fixed score is measured again on every worker."
+                "The new champion's code is published and the weight plan is written. It keeps the score "
+                "it won with and the baselines its evaluation measured: nothing is measured again."
             ),
             "when": "In admission order",
-            "gpu_centi": env.recalibration_on_promotion,
+            "gpu_centi": 0,
             "states": ["in_review", "result_held", "ready_for_promotion", "promoted"],
         },
     ]

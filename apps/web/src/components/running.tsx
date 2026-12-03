@@ -78,7 +78,7 @@ const KIND: Record<string, { label: string; blurb: string }> = {
   calibration: {
     label: "Calibration",
     blurb:
-      "Measures what this GPU needs from the current champion before it judges submissions: the baseline's score, or the baselines a new champion's own evaluation did not measure. A new champion's winning score is final and is not measured again. The queue starts when it finishes.",
+      "Runs once, when a profile is set up: measures the tuned baseline's score and the numbers later evaluations compare against. A new champion keeps the score it won with and is never measured again. The queue starts when it finishes.",
   },
   screen: {
     label: "Screening",
