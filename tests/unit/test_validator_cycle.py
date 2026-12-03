@@ -129,3 +129,12 @@ def test_a_chain_refusal_is_reported_and_not_recorded():
     state = State()
     out, _ = cycle(Source(signed_doc()), submitter=Submitter(ok=False), state=state)
     assert out.action == "failed" and state.document_hash is None
+
+
+def test_a_fresh_signature_over_the_same_weights_is_not_resubmitted(tmp_path):
+    state = State(tmp_path / "state.json")
+    first, _ = cycle(Source(signed_doc()), state=state)
+    resigned, sub = cycle(Source(signed_doc(issued=1050)), Chain(block=1100), state=state)
+    changed, sub2 = cycle(Source(signed_doc(kings=("5King2",), issued=1060)), Chain(block=1110), state=state)
+    assert (first.action, resigned.action, changed.action) == ("submitted", "up_to_date", "submitted")
+    assert sub.calls == [] and len(sub2.calls) == 1

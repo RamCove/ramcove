@@ -8,6 +8,7 @@ operator. Anything missing or wrong stops the submission; it never invents weigh
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -30,7 +31,13 @@ PINNED_SIGNERS: dict[str, str | None] = {
     "test": "5Da89oQJWVjmjo9kryjPKPtJssFcKHgXY2NNJtg4LjPDjyik",
     "finney": None,  # pinned in the release for mainnet
 }
-RESUBMIT_BLOCKS = TEMPO_BLOCKS  # resubmit an unchanged result once a tempo, so the validator stays active
+RESUBMIT_BLOCKS = TEMPO_BLOCKS  # resubmit unchanged weights once a tempo, so the validator stays active
+
+
+def weights_key(uids: list[int], weights: list[int], version_key: int) -> str:
+    """What the chain would receive. The operator signs a fresh document every few blocks; only a change in
+    these weights is worth a new submission before the tempo is up."""
+    return hashlib.sha256(json.dumps([list(uids), list(weights), int(version_key)]).encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -64,19 +71,28 @@ class State:
     path: Path | None = None
     document_hash: str | None = None
     block: int | None = None
+    weights_key: str | None = None
 
     @classmethod
     def load(cls, path: Path) -> State:
         try:
             d = json.loads(path.read_text())
-            return cls(path, d.get("document_hash"), d.get("block"))
+            return cls(path, d.get("document_hash"), d.get("block"), d.get("weights_key"))
         except (FileNotFoundError, ValueError):
             return cls(path)
 
     def save(self) -> None:
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps({"document_hash": self.document_hash, "block": self.block}))
+            self.path.write_text(
+                json.dumps(
+                    {
+                        "document_hash": self.document_hash,
+                        "block": self.block,
+                        "weights_key": self.weights_key,
+                    }
+                )
+            )
 
 
 @dataclass(frozen=True)
@@ -128,8 +144,9 @@ def run_cycle(
     except WeightDocumentError as e:
         return Outcome("refused", str(e), {})
     h = document_hash(doc)
+    key = weights_key(uids, weights, int(doc["weights_version_key"]))
     if (
-        state.document_hash == h
+        state.weights_key == key
         and state.block is not None
         and view.finalized_block - state.block < RESUBMIT_BLOCKS
     ):
@@ -139,7 +156,7 @@ def run_cycle(
     result = submitter.submit(uids, weights, int(doc["weights_version_key"]), h)
     if not result.get("ok"):
         return Outcome("failed", "the chain refused the weights", {"error": result.get("error")})
-    state.document_hash, state.block = h, int(result["block_number"])
+    state.document_hash, state.block, state.weights_key = h, int(result["block_number"]), key
     state.save()
     return Outcome(
         "submitted",
