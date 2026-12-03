@@ -19,6 +19,7 @@ import {
   admissionKey,
   BELOW_CHAMPION_PPM,
   gain,
+  gainOrBelow,
   rps,
   runSpan,
 } from "@/lib/format";
@@ -42,6 +43,8 @@ type RunTime = {
 type Item = {
   submission_id: string;
   hotkey: string | null;
+  // older snapshots predate the bound
+  gain_below_ppm?: number | null;
   // older snapshots predate the UID
   uid?: number | null;
   lineage: string;
@@ -109,6 +112,7 @@ type Dashboard = {
     promoted: number;
     rejected: number;
     best_bound_gain_ppm: number | null;
+    best_gain_below_ppm?: number | null;
     is_champion: boolean;
     king_slots?: number[];
   }[];
@@ -521,11 +525,11 @@ function GainValue({ s }: { s: Item }) {
       <span
         title={
           s.bound_gain_ppm <= BELOW_CHAMPION_PPM
-            ? "It failed its first speed run, at the champion's own score, so the reading stopped there: no gain was measured"
+            ? "Every speed run missed the speed rule, so its gain is below the one the lowest rate it was tried at stands for"
             : "Gain over the champion's fixed score"
         }
       >
-        {gain(s.bound_gain_ppm)}
+        {gainOrBelow(s.bound_gain_ppm, s.gain_below_ppm)}
       </span>
     );
   if (s.first_gain_ppm !== null)
@@ -909,7 +913,7 @@ function MinersTab({ miners }: { miners: Dashboard["miners"] }) {
                 {m.rejected}
               </Td>
               <Td className="num font-mono text-[13px]">
-                {gain(m.best_bound_gain_ppm)}
+                {gainOrBelow(m.best_bound_gain_ppm, m.best_gain_below_ppm)}
               </Td>
             </tr>
           ))}
