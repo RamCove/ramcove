@@ -1487,7 +1487,8 @@ def _miner_records(conn, profile, uids, below, rolled, champ, holders) -> list[t
         key=lambda kv: (
             min(slots_of.get(kv[0]) or [KING_SLOTS + 1]),
             -kv[1]["promoted"],
-            -(kv[1]["best_bound_gain_ppm"] or -(10**9)),
+            # 0.00% is a gain like any other; only a miner without a final gain sorts last
+            -(kv[1]["best_bound_gain_ppm"] if kv[1]["best_bound_gain_ppm"] is not None else -(10**9)),
         ),
     )
     return [
