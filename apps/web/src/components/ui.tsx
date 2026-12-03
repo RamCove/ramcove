@@ -377,6 +377,45 @@ export function Mono({
   );
 }
 
+/** A miner as the subnet knows it: its UID on the subnet (while the hotkey is registered) and its masked
+ *  hotkey. */
+export function MinerId({
+  uid,
+  hotkey,
+  tone = "muted",
+}: {
+  uid?: number | null;
+  hotkey: string | null;
+  tone?: "muted" | "band";
+}) {
+  if (!hotkey) return <Mono>—</Mono>;
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      {uid != null && (
+        <span
+          title={`UID ${uid} on the subnet`}
+          className={clsx(
+            "num rounded-[6px] border px-1.5 py-px font-mono text-[11px] font-semibold leading-[1.45]",
+            tone === "band"
+              ? "border-on-band/30 text-on-band"
+              : "border-line-strong bg-surface-2 text-text",
+          )}
+        >
+          UID {uid}
+        </span>
+      )}
+      <span
+        className={clsx(
+          "num font-mono text-[12.5px]",
+          tone === "band" ? "text-on-band" : "text-muted",
+        )}
+      >
+        {hotkey}
+      </span>
+    </span>
+  );
+}
+
 /** Label and value pairs. Two columns only when the card itself is wide enough, so the same component
  *  reads well in a main column and in a narrow sidebar. */
 export function KeyValue({ rows }: { rows: [ReactNode, ReactNode][] }) {
