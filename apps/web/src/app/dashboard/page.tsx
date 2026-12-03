@@ -7,6 +7,7 @@ import {
 import {
   Card,
   Empty,
+  MinerId,
   Mono,
   PageHeader,
   Pill,
@@ -41,6 +42,8 @@ type RunTime = {
 type Item = {
   submission_id: string;
   hotkey: string | null;
+  // older snapshots predate the UID
+  uid?: number | null;
   lineage: string;
   method: string | null;
   mechanism: string | null;
@@ -67,6 +70,7 @@ type King = {
   slot: number;
   version: number | null;
   author: string | null;
+  author_uid?: number | null;
   status: string;
   share_bp: number;
   eligible: boolean;
@@ -80,6 +84,7 @@ type Dashboard = {
   champion: {
     version: number;
     author: string | null;
+    author_uid?: number | null;
     is_baseline: boolean;
     capacity_milli_rps: number | null;
     bound_gain_ppm: number | null;
@@ -99,6 +104,7 @@ type Dashboard = {
   rejection_reasons: { code: string; count: number; example: string | null }[];
   miners: {
     hotkey: string | null;
+    uid?: number | null;
     submissions: number;
     promoted: number;
     rejected: number;
@@ -111,6 +117,7 @@ type Dashboard = {
 type QueueItem = {
   submission_id: string;
   hotkey: string | null;
+  uid?: number | null;
   lineage: string;
   state: string;
   state_label: string;
@@ -390,7 +397,7 @@ function ChampionStrip({
             "No miner holds the crown yet: beat this baseline to take it."
           ) : (
             <>
-              Held by <span className="font-mono text-on-band">{c.author}</span>
+              Held by <MinerId uid={c.author_uid} hotkey={c.author} tone="band" />
             </>
           )}
         </p>
@@ -571,7 +578,7 @@ function Submissions({ items, empty }: { items: Item[]; empty: string }) {
                 </p>
               )}
               <p className="num mt-3 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11.5px] text-faint">
-                <span>{s.hotkey ?? "—"}</span>
+                <MinerId uid={s.uid} hotkey={s.hotkey} />
                 <span>
                   {s.run_time
                     ? `ran ${runSpan(s.run_time.seconds)}${s.run_time.running ? " so far" : ""}`
@@ -618,7 +625,7 @@ function Submissions({ items, empty }: { items: Item[]; empty: string }) {
                 </Link>
               </Td>
               <Td className="whitespace-nowrap">
-                <Mono>{s.hotkey ?? "—"}</Mono>
+                <MinerId uid={s.uid} hotkey={s.hotkey} />
               </Td>
               <Td>
                 <StatePill state={s.state} label={s.state_label} />
@@ -721,7 +728,7 @@ function QueueTab({
                       )}
                     </div>
                     <p className="num mt-0.5 font-mono text-[11.5px] text-faint">
-                      {it.hotkey ?? "—"} · admitted at{" "}
+                      <MinerId uid={it.uid} hotkey={it.hotkey} /> · admitted at{" "}
                       {admissionKey(it.admission_key)}
                     </p>
                     {it.current_stage?.progress_label && (
@@ -797,7 +804,7 @@ function KingsTab({ data, kings }: { data: Dashboard; kings: King[] }) {
               </Td>
               <Td>
                 {k.author ? (
-                  <Mono>{k.author}</Mono>
+                  <MinerId uid={k.author_uid} hotkey={k.author} />
                 ) : (
                   <span className="text-muted">empty</span>
                 )}
@@ -886,7 +893,7 @@ function MinersTab({ miners }: { miners: Dashboard["miners"] }) {
             <tr key={m.hotkey ?? "unknown"}>
               <Td className="whitespace-nowrap">
                 <span className="inline-flex items-center gap-2">
-                  <Mono>{m.hotkey ?? "—"}</Mono>
+                  <MinerId uid={m.uid} hotkey={m.hotkey} />
                   {(m.king_slots ?? (m.is_champion ? [1] : [])).map((s) => (
                     <Pill key={s} tone="ok" dot>
                       king #{s}

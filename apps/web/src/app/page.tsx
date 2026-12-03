@@ -3,6 +3,7 @@ import { CoveContours } from "@/components/cove-contours";
 import {
   Empty,
   KeyValue,
+  MinerId,
   Mono,
   Notice,
   Pill,
@@ -36,6 +37,8 @@ type Overview = {
   champion: {
     version: number;
     author: string | null;
+    // older snapshots predate the UID
+    author_uid?: number | null;
     is_baseline: boolean;
     status: string;
     capacity_milli_rps: number | null;
@@ -47,6 +50,7 @@ type Overview = {
   champion_history: {
     version: number;
     author: string | null;
+    author_uid?: number | null;
     status: string;
     capacity_milli_rps: number | null;
     bound_gain_ppm: number | null;
@@ -293,7 +297,7 @@ function ChampionPanel({ data }: { data: Overview }) {
           ) : (
             <>
               Held by{" "}
-              <span className="font-mono text-text">{champion.author}</span>,
+              <MinerId uid={champion.author_uid} hotkey={champion.author} />,
               King #1. Each king below it earns 20% of the miner allocation
               until it falls out of the queue, and King #1 earns the rest: its
               own 20% and the share of every empty slot.
@@ -317,8 +321,12 @@ function ChampionPanel({ data }: { data: Overview }) {
                 <div className="flex items-baseline justify-between gap-3 text-[13px]">
                   <span className="text-text">
                     v{h.version}
-                    <span className="ml-2 font-mono text-[12px] text-faint">
-                      {h.author ?? "baseline"}
+                    <span className="ml-2 inline-flex text-[12px] text-faint">
+                      {h.author ? (
+                        <MinerId uid={h.author_uid} hotkey={h.author} />
+                      ) : (
+                        <span className="font-mono">baseline</span>
+                      )}
                     </span>
                     {rolledBack && (
                       <span className="ml-2 text-[11.5px] text-warn">
@@ -688,7 +696,7 @@ function LiveBoard({ data }: { data: Overview }) {
                     <Td className="font-medium">v{c.version}</Td>
                     <Td>
                       {c.author ? (
-                        <Mono>{c.author}</Mono>
+                        <MinerId uid={c.author_uid} hotkey={c.author} />
                       ) : (
                         <span className="text-faint">baseline</span>
                       )}

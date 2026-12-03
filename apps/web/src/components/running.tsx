@@ -58,6 +58,8 @@ export type RunningItem = {
   champion_version?: number | null;
   worker?: string | null;
   hotkey: string | null;
+  // older snapshots predate the UID
+  uid?: number | null;
   lineage: string;
   method: string | null;
   trusted_fixture: string | null;
@@ -471,7 +473,9 @@ function JobPanel({
         : "Champion calibration"
       : job.lineage;
   const meta = [
-    job.hotkey ? `miner ${job.hotkey}` : null,
+    job.hotkey
+      ? `miner ${job.uid != null ? `UID ${job.uid} · ` : ""}${job.hotkey}`
+      : null,
     worker ? `on ${worker}` : null,
     gpu ?? null,
   ].filter(Boolean);
