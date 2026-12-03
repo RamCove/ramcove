@@ -522,9 +522,10 @@ export default async function SubmissionPage({
               <div>
                 <dt className="font-medium text-text">Evaluation</dt>
                 <dd>
-                  Quality first, then capacity readings against the
-                  champion&apos;s fixed score. A winner also passes the memory,
-                  short-request, multi-turn and soak checks.
+                  Capacity readings against the champion&apos;s fixed score
+                  first. A challenger that clears it then answers the
+                  week&apos;s quality questions, and a winner also passes the
+                  memory, short-request, multi-turn and soak checks.
                 </dd>
               </div>
             </dl>
