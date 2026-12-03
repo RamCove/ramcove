@@ -239,3 +239,18 @@ def test_a_submission_shows_how_long_each_stage_ran(ctx):
     screen = next(t for t in view["timeline"] if t["stage"] == "screen")
     assert screen["run"]["started_at"] == started and screen["run"]["ended_at"] is not None
     assert view["run_time"]["stages"][0]["seconds"] == screen["run"]["seconds"]
+
+
+def test_the_dashboard_shows_each_miner_uid_next_to_the_masked_hotkey(ctx):
+    bring_workers_online(ctx)
+    sub = submit_fixture(ctx, "miner-ada", "fragmentation-aware-allocator")
+    admit_submission(ctx, sub["submission_id"], "miner-ada")
+    with tx(ctx.engine) as conn:
+        _, uids = ctx.chain(conn).hotkey_uid_map(ctx.settings.netuid)
+    d = public.dashboard(ctx)
+    item = next(i for i in d["items"] if i["submission_id"] == sub["submission_id"])
+    full = next(hk for hk in uids if public.mask_hotkey(hk) == item["hotkey"])
+    assert item["uid"] == uids[full]
+    assert next(m for m in d["miners"] if m["hotkey"] == item["hotkey"])["uid"] == uids[full]
+    q = public.queue_page(ctx)
+    assert next(i for i in q["items"] if i["submission_id"] == sub["submission_id"])["uid"] == uids[full]
