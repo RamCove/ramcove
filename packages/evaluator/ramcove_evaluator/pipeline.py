@@ -568,62 +568,27 @@ def evaluate(
     on_progress: Reporter | None = None,
     second_seed: str | None = None,
 ) -> dict:
-    """One evaluation: quality on fresh questions, then one capacity reading against the champion's fixed
-    score (a second only when the first lands between the margin and the clear-win line), then, for a winner,
-    the memory, short-request, multi-turn and soak checks."""
+    """One evaluation: a capacity reading against the champion's fixed score first (a second reading only
+    when the first lands between the margin and the clear-win line); then, only for a challenger whose readings
+    clear the rule, quality on fresh questions and the memory, short-request, multi-turn and soak checks. A
+    challenger below the champion's score cannot win whatever its answers are, so its quality pass is not run."""
     base = champion_calibration["capacity_milli_rps"] / 1000
     if base <= 0:
         raise CalibrationMissing("champion calibration has no confirmed capacity; evaluation cannot run")
     items = bank.offline
-    cand = _outcomes(params, items, bank.answer_seed, on_progress, "quality")
-    cached = _cached_answers(champion_calibration, bank)
-    fresh_answers = None if cached else champion_answers(champion, bank, on_progress)
-    champ = unpack_outcomes((cached or fresh_answers)["offline"], len(items))
-    # the frozen reference's answers ship with the bank: the operator computes them once per period
-    # real engines: the frozen reference is the tuned baseline itself (16-bit cache), so its answers are the
-    # champion v0's; the simulator keeps its own reference model
-    ref = _outcomes(REFERENCE, items, bank.answer_seed) if _sim(params) else champ
-    groups = POSITIONS + ["general"]
-    vs_ch, vs_ref, acc = [], [], {}
-    for g in ["overall"] + groups:
-        idx = [i for i, it in enumerate(items) if g == "overall" or it.group == g]
-        vs_ch.append(PairedQuality(g, tuple(cand[i] for i in idx), tuple(champ[i] for i in idx)))
-        vs_ref.append(PairedQuality(g, tuple(cand[i] for i in idx), tuple(ref[i] for i in idx)))
-        acc[g] = sum(cand[i] for i in idx) * 10_000 // len(idx)
-    qv = quality_verdict(QualityEvidence(vs_ch, vs_ref, acc, params.length_ratio_bp), profile.quality)
-    gpu = QUALITY_CENTI + CHECK_CENTI + (CHAMPION_ANSWERS_CENTI if fresh_answers else 0)
+    gpu = CHECK_CENTI
     result: dict = {
         "stage": "full",
         "simulated": _sim(params),
         "seed_manifest": {**seed_manifest(seed, list(items), None, True), "bank_id": bank.bank_id},
-        "quality": {
-            "passed": qv.passed,
-            "reasons": list(qv.reasons),
-            "details": qv.details,
-            "accuracy_bp": acc,
-        },
         "review_flags": [params.review_flag] if params.review_flag else [],
     }
-    if fresh_answers:
-        result["champion_answers"] = fresh_answers
-    # this submission's own answers, private: if it is crowned, its calibration reuses them
-    result["candidate_answers"] = {"bank_id": bank.bank_id, "offline": pack_outcomes(cand)}
     # the bank's traffic scripts, varied by each reading's own drand round
     reading_seeds = [
         f"{bank.traffic_seed}:{seed}:reading0",
         f"{bank.traffic_seed}:{second_seed}" if second_seed else f"{bank.traffic_seed}:{seed}:reading1",
     ]
     seed = f"{bank.traffic_seed}:{seed}"
-    if not qv.passed:
-        result.update(
-            winner=False,
-            readings=[],
-            gpu_centi=gpu,
-            summary="Offline quality failed; capacity was not measured. " + "; ".join(qv.reasons)[:400],
-            gates=asdict(GateSet(offline_quality=False)),
-            failed_gates=["offline_quality"],
-        )
-        return result
     readings, reading_runs, decision, cap = [], [], None, None
     for n in range(2):
         cap, runs = _reading(
@@ -652,12 +617,73 @@ def evaluate(
         )
         if decision.outcome != "another_reading":
             break
+    clears = decision.outcome == "win"
+    if not clears:
+        result["quality"] = {
+            "passed": None,
+            "reasons": ["not measured: the reading did not clear the champion's score"],
+            "details": {},
+            "accuracy_bp": {},
+        }
+    else:
+        cand = _outcomes(params, items, bank.answer_seed, on_progress, "quality")
+        cached = _cached_answers(champion_calibration, bank)
+        fresh_answers = None if cached else champion_answers(champion, bank, on_progress)
+        champ = unpack_outcomes((cached or fresh_answers)["offline"], len(items))
+        # the frozen reference's answers ship with the bank: the operator computes them once per period
+        # real engines: the frozen reference is the tuned baseline itself (16-bit cache), so its answers are
+        # the champion v0's; the simulator keeps its own reference model
+        ref = _outcomes(REFERENCE, items, bank.answer_seed) if _sim(params) else champ
+        groups = POSITIONS + ["general"]
+        vs_ch, vs_ref, acc = [], [], {}
+        for g in ["overall"] + groups:
+            idx = [i for i, it in enumerate(items) if g == "overall" or it.group == g]
+            vs_ch.append(PairedQuality(g, tuple(cand[i] for i in idx), tuple(champ[i] for i in idx)))
+            vs_ref.append(PairedQuality(g, tuple(cand[i] for i in idx), tuple(ref[i] for i in idx)))
+            acc[g] = sum(cand[i] for i in idx) * 10_000 // len(idx)
+        qv = quality_verdict(QualityEvidence(vs_ch, vs_ref, acc, params.length_ratio_bp), profile.quality)
+        gpu += QUALITY_CENTI + (CHAMPION_ANSWERS_CENTI if fresh_answers else 0)
+        result["quality"] = {
+            "passed": qv.passed,
+            "reasons": list(qv.reasons),
+            "details": qv.details,
+            "accuracy_bp": acc,
+        }
+        if fresh_answers:
+            result["champion_answers"] = fresh_answers
+        # this submission's own answers, private: if it is crowned, its calibration reuses them
+        result["candidate_answers"] = {"bank_id": bank.bank_id, "offline": pack_outcomes(cand)}
+        if not qv.passed:
+            gates = GateSet(
+                offline_quality=False,
+                capacity_reading=True,
+                resource_ceilings=not params.exceeds_memory_ceiling,
+            )
+            result.update(
+                {
+                    "readings": readings,
+                    "decision": {
+                        "outcome": decision.outcome,
+                        "gain_ppm": decision.gain_ppm,
+                        "readings": decision.readings,
+                        "reasons": list(decision.reasons),
+                    },
+                    "gain_ppm": decision.gain_ppm,
+                    "gates": asdict(gates),
+                    "failed_gates": gates.failed(),
+                    "winner": False,
+                    "gpu_centi": gpu,
+                    "summary": "The reading cleared the champion's score, but offline quality failed: "
+                    + "; ".join(qv.reasons)[:400],
+                }
+            )
+            return result
     gates = GateSet(
-        offline_quality=True,
+        offline_quality=True if clears else None,
         capacity_reading=cap.index is not None,
         resource_ceilings=not params.exceeds_memory_ceiling,
     )
-    winner = decision.outcome == "win"
+    winner = clears
     extra: dict = {}
     if winner:
         band_ok, band_reasons = pooled_gates(reading_runs, profile.latency)
@@ -741,7 +767,7 @@ def evaluate(
         }
     elif cap.index is not None:
         gates = GateSet(
-            offline_quality=True, capacity_reading=True, resource_ceilings=not params.exceeds_memory_ceiling
+            offline_quality=None, capacity_reading=True, resource_ceilings=not params.exceeds_memory_ceiling
         )
     result.update(extra)
     result.update(
