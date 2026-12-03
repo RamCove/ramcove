@@ -1,10 +1,12 @@
-"""A new champion's score is the score it won with: published when it is crowned and never measured again.
+"""A champion change never triggers a calibration: a new champion keeps the score it won with, and carries its
+baselines.
 
 Its evaluation already compared it with the previous champion on the same worker under the same rules, and
 its winner checks measured the baselines a calibration would (the tighter-budget score, the short-request
-result, accuracy under load, its answers). The worker that judged it keeps them, so the queue goes on at once.
-A champion whose winner checks never ran keeps its score too, and a calibration measures only its
-baselines.
+result, accuracy under load, its answers). The champion carries them and every worker of the profile takes
+them. A champion whose winner checks never ran carries the baselines of the champion it was compared
+against, the tighter-budget score scaled by the same gain. Only the tuned baseline is measured,
+once, when the profile is set up.
 """
 
 from __future__ import annotations
@@ -85,14 +87,20 @@ def _champion_and_worker(ctx, worker_id: str = "w-op-1"):
         return current_champion(conn, w.profile_id), w
 
 
-def test_a_winners_score_is_final_and_the_worker_that_judged_it_needs_no_calibration(ctx):
+def _v0_baselines(ctx) -> dict:
+    with tx(ctx.engine) as conn:
+        return conn.execute(select(champions.c.baselines).where(champions.c.version == 0)).scalar()
+
+
+def test_a_winners_score_is_final_and_no_worker_calibrates_it(ctx):
     _, full, score = _crown(ctx)
     champ, w = _champion_and_worker(ctx)
     # published at once as measured, not as an estimate
     assert champ.capacity_milli_rps == score and champ.capacity_measured
-    # the judging worker keeps the winner's own baselines as the champion's
+    # the champion carries the winner's own baselines, and the worker that judged it holds them
     own = full["as_champion"]
     cal = w.readiness["calibration"]
+    assert champ.baselines == cal
     assert w.calibrated_champion_version == champ.version
     assert cal["capacity_milli_rps"] == score and cal["flag"] == "winning_score"
     assert cal["tight_capacity_milli_rps"] == own["tight_capacity_milli_rps"] > 0
@@ -102,45 +110,56 @@ def test_a_winners_score_is_final_and_the_worker_that_judged_it_needs_no_calibra
     nxt = queue.lease_next(ctx, "w-op-1")
     assert nxt is None or nxt["stage"] != "calibration"
     assert public.dashboard(ctx)["champion"]["capacity_milli_rps"] == score
+    # a worker that comes online later takes the same baselines and is ready at once
+    bring_workers_online(ctx, ("w-op-2",))
+    nxt = queue.lease_next(ctx, "w-op-2")
+    assert nxt is None or nxt["stage"] != "calibration"
+    _, w2 = _champion_and_worker(ctx, "w-op-2")
+    assert w2.calibrated_champion_version == champ.version and w2.readiness["calibration"] == champ.baselines
 
 
-def test_a_champion_without_winner_checks_keeps_its_score_and_measures_only_its_baselines(ctx):
-    _, _, score = _crown(ctx, without_winner_checks=True)
+def test_a_champion_without_winner_checks_carries_the_previous_champions_baselines(ctx):
+    sid, full, score = _crown(ctx, without_winner_checks=True)
+    v0 = _v0_baselines(ctx)
     champ, w = _champion_and_worker(ctx)
     assert champ.capacity_milli_rps == score and champ.capacity_measured
-    assert w.calibrated_champion_version != champ.version  # nothing to keep: its baselines are measured
-    p = profile(ctx)
-    payload = queue.lease_next(ctx, "w-op-1")
-    assert payload["stage"] == "calibration" and payload["known_score_milli_rps"] == score
-
-    seen: list[dict] = []
-
-    def report(event: dict) -> None:
-        seen.append(event)
-        queue.progress(ctx, "w-op-1", payload["job_id"], event)
-        if event["step"] == "short_request":
-            row = next(r for r in public.dashboard(ctx)["running"] if r.get("kind") == "calibration")
-            step1 = row["current_stage"]["timeline"]["plan"][0]
-            assert step1["state"] == "done" and "final" in step1["what"]
-
-    result = execute(payload, provider(), p, lambda sha: artifact_bytes(ctx, sha), report)
-    assert not [e for e in seen if e["step"] == "champion_score"]  # the score is not searched again
-    assert result["score_known"] and result["flag"] == "winning_score"
-    assert result["capacity_milli_rps"] == score and result["tight_capacity_milli_rps"] > 0
-    queue.complete(ctx, "w-op-1", payload["job_id"], json.loads(json.dumps(result, default=list)))
-    champ, w = _champion_and_worker(ctx)
-    assert champ.capacity_milli_rps == score  # the published score did not move
-    assert w.calibrated_champion_version == champ.version
-    assert w.readiness["calibration"]["capacity_milli_rps"] == score
+    b = champ.baselines
+    assert b["flag"] == "carried" and b["carried_from_version"] == 0
+    assert b["capacity_milli_rps"] == score
+    # the tighter-budget score moves with its gain; the rest is the previous champion's
+    assert b["tight_capacity_milli_rps"] == int(
+        v0["tight_capacity_milli_rps"] * score / v0["capacity_milli_rps"]
+    )
+    assert b["pctl"] == v0["pctl"] and b["under_load"] == v0["under_load"]
+    # its answers are its own, from its screening and evaluation, never the previous champion's
+    assert b["answers"]["offline"] == full["candidate_answers"]["offline"]
+    # every worker holds them, and none calibrates
+    assert w.calibrated_champion_version == champ.version and w.readiness["calibration"] == b
+    bring_workers_online(ctx, ("w-op-2",))
+    for wid in ("w-op-1", "w-op-2"):
+        nxt = queue.lease_next(ctx, wid)
+        assert nxt is None or nxt["stage"] != "calibration"
+    with tx(ctx.engine) as conn:
+        assert not conn.execute(
+            select(jobs).where(jobs.c.stage == "calibration", jobs.c.champion_version == champ.version)
+        ).first()
 
 
-def test_the_baseline_is_still_measured_once_on_the_gpu(ctx):
-    """Version 0 has no winning score: its score is measured, a search confirmed by three fresh runs."""
+def test_only_the_baseline_is_measured_once_on_the_gpu_and_every_worker_takes_it(ctx):
+    """Version 0 has no winning score: its score and baselines are measured once, when the profile is set up."""
     bring_workers_online(ctx, ("w-op-1",))
     payload = queue.lease_next(ctx, "w-op-1")
     assert payload["stage"] == "calibration" and "known_score_milli_rps" not in payload
     result = execute(payload, provider(), profile(ctx), lambda sha: artifact_bytes(ctx, sha))
     assert not result["score_known"] and result["capacity_milli_rps"] > 0
+    queue.complete(ctx, "w-op-1", payload["job_id"], json.loads(json.dumps(result, default=list)))
+    v0 = _v0_baselines(ctx)
+    assert v0 and v0["capacity_milli_rps"] == result["capacity_milli_rps"]
     with tx(ctx.engine) as conn:
-        v0 = conn.execute(select(champions).where(champions.c.version == 0)).first()
-    assert v0.submission_id is None
+        row = conn.execute(select(champions).where(champions.c.version == 0)).first()
+    assert row.submission_id is None
+    bring_workers_online(ctx, ("w-op-2",))
+    nxt = queue.lease_next(ctx, "w-op-2")
+    assert nxt is None or nxt["stage"] != "calibration"
+    _, w2 = _champion_and_worker(ctx, "w-op-2")
+    assert w2.calibrated_champion_version == 0 and w2.readiness["calibration"] == v0
