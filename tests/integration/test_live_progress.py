@@ -124,8 +124,7 @@ def test_an_evaluation_reports_every_part_of_the_workflow(ctx):
         seen.append,
     )
     steps = [e["step"] for e in seen]
-    assert steps[0] == "quality"
-    assert "reading" in steps
+    assert steps[0] == "reading"  # the reading comes first; quality follows only a reading that clears the rule
     reading = next(e for e in seen if e["step"] == "reading")
     assert reading["run"] == 1 and reading["over_champion_ppm"] == 0
     assert public.progress_label(reading).startswith("Capacity reading 1: run 1 at the champion's score")
@@ -138,9 +137,9 @@ def test_the_dashboard_shows_the_workflow_itself(ctx):
         "preflight",
         "admission",
         "screen",
-        "quality",
         "reading",
         "rule",
+        "quality",
         "winner_checks",
         "promotion",
     ]

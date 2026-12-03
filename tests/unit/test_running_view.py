@@ -102,18 +102,22 @@ def test_screening_steps(profile):
     assert smoke["now"].startswith("Smoke load")
 
 
-def test_an_evaluation_names_the_winner_checks_as_conditional(profile):
-    q = view(profile, "full", {"step": "quality", "done": 2300, "total": 4000}, event_min=0)
-    assert (q["step"], q["steps"]) == (1, 3)
-    assert [s["conditional"] for s in q["plan"]] == [False, False, True]
-    assert q["if_winner_s"] and q["if_winner_s"] > 3600  # it runs longer if it wins
+def test_an_evaluation_reads_capacity_first_and_names_the_rest_as_conditional(profile):
     r = view(
         profile,
         "full",
         {"step": "reading", "reading": 1, "run": 2, "rate_milli_rps": 410, "over_champion_ppm": 30000},
         event_min=0,
     )
-    assert r["step"] == 2
+    assert (r["step"], r["steps"]) == (1, 3)
+    assert [s["key"] for s in r["plan"]] == ["reading", "quality", "winner_checks"]
+    assert [s["conditional"] for s in r["plan"]] == [False, True, True]
+    assert (
+        r["if_winner_s"] and r["if_winner_s"] > 3600
+    )  # quality and the winner checks follow a winning reading
+    q = view(profile, "full", {"step": "quality", "done": 2300, "total": 4000}, event_min=0)
+    assert q["step"] == 2
+    assert q["if_winner_s"] and q["if_winner_s"] > 3600  # the winner checks follow if quality passes
     assert r["now"] == "Reading 1, run 2 at the champion's score +3.0% (0.410 req/s)"
     soak = view(profile, "full", {"step": "soak", "rate_milli_rps": 360, "minutes": 60}, event_min=0)
     assert (soak["step"], soak["if_winner_s"]) == (3, None)
