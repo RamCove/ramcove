@@ -37,14 +37,16 @@ No candidate code is executed. Checks: archive size (20 MiB, 80 MiB unpacked, 2,
 (no absolute paths, no `..`, no symlinks, hard links or device nodes, no duplicate entries, bounded gzip
 output), required manifest fields, hotkey signature over the artifact hash, profile version, allowed and
 forbidden paths from the diff, declared licences, exact duplicates and cosmetic duplicates (normalized
-diff hash). No daily limit. One active submission per hotkey and per
-lineage. *Where: `ramcove_protocol.preflight`, `ramcove_api.services.intake`.*
+diff hash). No daily limit. One active submission per lineage. On the Bittensor networks each hotkey submits
+once (ADR 0017): a hotkey whose submission joined the queue or the waiting list is refused here
+(`hotkey_used`) and again at admission; one whose submission never joined stays unused.
+*Where: `ramcove_protocol.preflight`, `ramcove_api.services.intake`.*
 
 ### 2.2 Admission, free
 
 Submitting is free: there is no fee, quote, payment, receipt, refund or credit (ADR 0015). A submission that
 passed preflight joins the queue with `intake.admit` when all hold: its hotkey is registered on the subnet
-(preflight needs no registration), the profile version is unchanged, intake is not paused, a safe and ready
+(preflight needs no registration), the profile version is unchanged, admissions are open, a safe and ready
 worker exists for its kind of artifact, and the booked work plus one more booking fits the published
 capacity. The admission key is the finalized block at admission and the order of admission within that
 block; it is assigned under a lock, so keys are unique, and it orders testing and promotion. The service
@@ -267,7 +269,7 @@ submission with a changed artifact and fresh tests; readings are never pooled ac
 
 Submitting is free (ADR 0015). The operator bears the evaluation workers' GPU time; nothing is charged,
 refunded or credited to a miner. The queue protects that budget: the two-week capacity cap, a registered
-hotkey to join, one active submission per hotkey and per lineage, and the operator's intake pause.
+hotkey to join, each hotkey submitting once (ADR 0017), and one active submission per lineage.
 
 ## 9. Randomness and audit
 

@@ -55,8 +55,12 @@ queue is evaluation capacity (two weeks of booked work) and three rules:
 - **The free checks** — format, size, signature, path, licence and duplicate checks — need no registration.
 - **Joining the queue needs a hotkey registered on the subnet.** Registration is the cost of entry, the
   same hotkey that would receive weight if you win.
-- **One active submission per hotkey, and one per lineage name.** There are no rounds and no daily limit:
-  submit again as soon as your last submission has finished.
+- **Each hotkey submits once.** Once a submission has joined the queue (or the waiting list), its hotkey cannot
+  submit again, whatever the result: register a fresh hotkey for your next submission. A submission refused
+  by the free checks, or withdrawn before it joined, leaves the hotkey unused. If you win, keep the winning
+  hotkey registered: weight follows it.
+- **One active submission per lineage name.** There are no rounds and no daily limit: submit again from a new
+  hotkey as soon as your last submission has finished.
 
 While the queue is full you wait on the free waiting list and are invited in order when capacity frees. A
 submission in the queue is always evaluated, however long it waits, and you may withdraw it at any time
