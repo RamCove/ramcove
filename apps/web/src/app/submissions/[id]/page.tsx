@@ -19,6 +19,7 @@ import {
   admissionKey,
   centiHours,
   gain,
+  gainOrBelow,
   rps,
   runSpan,
   shortHash,
@@ -49,6 +50,8 @@ type View = {
   current_champion_version: number;
   first_gain_ppm: number | null;
   bound_gain_ppm: number | null;
+  // older snapshots predate the bound
+  gain_below_ppm?: number | null;
   margin_ppm: number;
   grid_step_ppm?: number;
   clear_win_ppm: number;
@@ -90,6 +93,9 @@ type View = {
     beacon_simulated: boolean;
     void_reason: string | null;
     challenger_milli_rps: number | null;
+    // a reading with no passing rate: the lowest rate tried, and the gain it stands for (older snapshots lack them)
+    below_milli_rps?: number | null;
+    below_gain_ppm?: number | null;
     champion_milli_rps: number | null;
   }[];
   reviews: {
@@ -331,13 +337,18 @@ export default async function SubmissionPage({
                       <Td>{i + 1}</Td>
                       <Td className="num">
                         {c.challenger_milli_rps === 0
-                          ? "below the champion"
+                          ? c.below_milli_rps
+                            ? `< ${rps(c.below_milli_rps)}`
+                            : "below the champion"
                           : rps(c.challenger_milli_rps)}
                       </Td>
                       <Td className="num">{rps(c.champion_milli_rps)}</Td>
                       <Td className="num">
                         {c.challenger_milli_rps === 0
-                          ? "below champion"
+                          ? c.below_gain_ppm !== null &&
+                            c.below_gain_ppm !== undefined
+                            ? `< ${gain(c.below_gain_ppm)}`
+                            : "below champion"
                           : gain(ratio)}
                       </Td>
                       <Td>{c.worker}</Td>
@@ -347,12 +358,14 @@ export default async function SubmissionPage({
               </Table>
               {measured.some((c) => c.challenger_milli_rps === 0) && (
                 <p className="mt-3 text-[12px] leading-relaxed text-muted">
-                  &ldquo;Below the champion&rdquo;: a reading starts at the
+                  &ldquo;&lt;&rdquo; means below: a reading starts at the
                   champion&apos;s own score. When the first 8-minute run there
                   fails the speed rule, one more run is made a step (
                   {gain(v.grid_step_ppm ?? 30000, 0).replace("+", "")}) below.
-                  When that run fails too, no rate and no gain are measured. It
-                  does not mean the challenger served nothing.
+                  When that run fails too, the challenger&apos;s capacity is
+                  below that lower rate, so its gain is below the figure shown.
+                  No exact rate is measured; it does not mean the challenger
+                  served nothing.
                 </p>
               )}
               <p className="mt-3 text-[12px] leading-relaxed text-muted">
@@ -469,7 +482,7 @@ export default async function SubmissionPage({
               />
               <Stat
                 label="Gain"
-                value={gain(v.bound_gain_ppm)}
+                value={gainOrBelow(v.bound_gain_ppm, v.gain_below_ppm)}
                 tone={
                   v.bound_gain_ppm && v.bound_gain_ppm > v.margin_ppm
                     ? "ok"
