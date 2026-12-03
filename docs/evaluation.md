@@ -11,14 +11,14 @@ profile `ramcove-p1-h100pcie-qwen38-27b-fp8@1.2.0` that ships in this repository
 ## The shape of it
 
 ```
-  free checks ──►  queue place   ──► screening ──► question quality ──► capacity reading ──► the rule
-   signature          free;            10 min        4,000 questions      8-min runs from        ≤5% lose
-   manifest         books 2.41        200 bank       vs the champion      the champion's        ≥9% win
-   patch scope       GPU-hours       questions       and a frozen          fixed score,        between: one
-   duplicate                          memory          reference           +3% per step        more reading
+  free checks ──►  queue place   ──► screening ──► capacity reading ──►    the rule    ──► question quality
+   signature          free;            10 min        8-min runs from        ≤5% lose        4,000 questions
+   manifest         books 2.41        200 bank       the champion's         ≥9% win         vs the champion
+   patch scope       GPU-hours       questions       fixed score,         between: one      and a frozen
+   duplicate                          memory          +3% per step        more reading        reference
        │                │                │                │                    │                   │
-     no GPU         order fixed      fail: ends      fail: ends, no      stops at the first     winner ──┐
-                   by admission                     capacity measured    run that fails                │
+     no GPU         order fixed      fail: ends      stops at the first   lose: ends, no      fail: ends,
+                   by admission                     run that fails       quality pass run    no win ──┐
                                                                                                        ▼
                                                                                               winner checks
                                                                                        band attainment, memory
@@ -47,8 +47,12 @@ answer two questions at once: *is this change real?* and *is this measurement tr
   the crown would be impossible to follow. Only version 0, the tuned baseline, is measured on its own, once.
   Every worker runs the same frozen profile on the same GPU type, so a challenger measured later faces the
   same conditions.
-- **Quality comes before capacity.** A stack that serves more requests by answering them worse is not an
-  improvement. Quality is cheap to check and it ends the evaluation before any capacity time is spent.
+- **Speed first, quality before any win.** A stack that serves more requests by answering them worse is not an
+  improvement, so nothing wins without passing quality. But the quality pass is the longest step (4,000
+  long-context questions, well over an hour), and a challenger whose reading does not clear the champion's
+  score cannot win whatever its answers are. So the reading comes first, and the quality pass runs only for a
+  challenger that clears the rule (ADR 0018). Screening's 200 questions still stop a broken stack before
+  any capacity time is spent.
 - **One evaluation decides.** There is no confirmation block and no rebase: a challenger is measured once
   against the fixed score, with a second reading only when the first lands in the undecided band.
 - **The expensive checks are only for a winner.** Memory evidence, the short-request control, real
@@ -83,7 +87,7 @@ errored or timed out, more than 5% of answers that break the output contract, or
 than 15 points below the champion's — and that last one only when the gap is also four standard errors
 wide, because 200 items cannot separate a small difference.
 
-### 4. Question quality — 4,000 questions, 1.00 GPU-h
+### 4. Question quality — 4,000 questions, 1.00 GPU-h, only after a reading that clears the rule
 
 The challenger answers the whole bank for this period: **3,200 long-context and 800 general** questions.
 The long-context items are spread evenly over the four context bands — 800 each — because the rule bounds
@@ -94,7 +98,8 @@ Its answers are compared, question by question, with the champion's answers to t
 It must be no worse than the champion by more than 2.00 points overall (3.00 within any one stratum),
 no worse than the frozen reference by more than 3.00 points, above the absolute floors (85% overall and
 general, 80% per position group), and its answers must stay at least 90% as long as the reference's.
-Failing ends the evaluation: no capacity is measured.
+It runs after the capacity reading (section 5) and only when that reading clears the rule (section 6);
+failing it ends the evaluation without a win. A challenger below the champion's score skips it.
 
 The questions themselves come from the operator's bank, not from a validator: a seed derived with HMAC from
 the operator's secret, the profile and the 7-day period. The bank's fingerprint is published a day before
@@ -178,8 +183,8 @@ reserve.
 ## What the dashboard shows while this runs
 
 A worker reports where it is inside a stage, and `/dashboard` repeats it: `Screening: 100 of 200 smoke
-questions answered`, `Question quality: 2,300 of 4,000 answered`, `Capacity reading 1: run 2 at the
-champion's score +3.0%`, `Winner check: 60-minute soak at 0.463 req/s`.
+questions answered`, `Capacity reading 1: run 2 at the champion's score +3.0%`, `Question quality: 2,300 of
+4,000 answered`, `Winner check: 60-minute soak at 0.463 req/s`.
 
 This is display only. It is written by the worker holding the lease, it is never an input to any decision,
 and losing it changes nothing but the page. The vocabulary is in
@@ -191,7 +196,7 @@ and losing it changes nothing but the page. The vocabulary is in
 | Work | GPU-hours | Drawn from |
 | --- | --- | --- |
 | Screening | 0.17 | the submission's booking |
-| One evaluation (quality, check, reading) | 2.24 | the submission's booking |
+| One evaluation (reading, check; quality only after a reading that clears the rule) | 2.24 | the submission's booking |
 | **Booked per admission** | **2.41** | the queue's two-week capacity |
 | Winner checks | 3.57 | the reserve |
 | A new champion | 0 | nothing is measured: it keeps its score and baselines |

@@ -78,10 +78,10 @@ submission that is still active holds its place until it finishes or its lease r
 
 1. **Screening** — an isolated build and a 10-minute correctness check with the week's screening
    questions. It can reject only for decisive failures and never judges speed.
-2. **Evaluation** — quality first (the week's 4,000 bank questions, the same for every submission that
-   week), then one capacity reading against the champion's fixed score: runs step
-   up a 3% grid from that score until one fails. The champion is not measured again for you; its score was
-   recorded when it was crowned.
+2. **Evaluation** — one capacity reading against the champion's fixed score first: runs step up a 3% grid
+   from that score until one fails. The champion is not measured again for you; its score was recorded when
+   it was crowned. Only if your reading clears the rule do you answer the week's 4,000 bank questions (the
+   same for every submission that week); a reading below the champion's score ends the evaluation there.
 3. **Winner checks** — only if you won: memory evidence, a short-request control, a multi-turn check that
    uses the model's real answers, and a 1-hour soak test, each once.
 4. **Review, only if flagged** — native code, third-party components, a failed scan or a dispute send a

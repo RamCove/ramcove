@@ -103,11 +103,13 @@ champion, and every other worker takes it. *Where: `ramcove_api.services.settlem
 
 ### 2.7 One evaluation
 
-Offline quality first (paired against the champion's answers on the same fresh items, and against the frozen
-reference); failing it ends the evaluation. Then one **reading** against the fixed score: single runs step up
-a 3% grid from that score until one fails, up to the top of the grid; the reading is the highest rate that
-passed. The replacement rule (section 4) decides, with a second reading only when the first is close to the
-margin. A winner then runs the winner checks once each: pooled band attainment over its passing runs,
+One **reading** against the fixed score first: single runs step up a 3% grid from that score until one fails,
+up to the top of the grid; the reading is the highest rate that passed. The replacement rule (section 4)
+decides, with a second reading only when the first is close to the margin. Only a challenger whose readings
+clear the rule then runs offline quality (paired against the champion's answers on the same fresh items, and
+against the frozen reference; ADR 0018); failing it ends the evaluation without a win. A challenger below the
+champion's score skips the quality pass, which cannot change its result. A winner then runs the winner
+checks once each: pooled band attainment over its passing runs,
 memory evidence (a tighter-budget reading that misses the margin gets one more), P-ctl, P-live at 90% of
 its capacity, and a 1-hour soak at 90%.
 
