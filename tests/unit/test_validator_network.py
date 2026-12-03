@@ -156,3 +156,19 @@ def test_an_expired_commit_is_dropped_without_a_reveal(tmp_path):
     assert notes and "expired" in notes[0]
     assert [f for f, _ in chain.calls] == ["commit_weights"]
     assert sub.pending == []
+
+
+def test_a_refusal_before_inclusion_is_reported_by_name(tmp_path):
+    from substrateinterface.exceptions import SubstrateRequestException
+
+    chain = FakeChain(commit_reveal=False)
+
+    def refuse(ext, wait_for_inclusion):
+        raise SubstrateRequestException(
+            {"code": 1010, "message": "Invalid Transaction", "data": "Custom error: 6"}
+        )
+
+    chain.submit_extrinsic = refuse
+    sub = NetworkSubmitter(chain, Keypair.create_from_seed(SEED), 65000, tmp_path / "reveals.json")
+    out = sub.submit([2], [65535], 0, "h")
+    assert out == {"ok": False, "block_number": None, "error": "RateLimitExceeded", "mode": "set_weights"}

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from substrateinterface import Keypair
+from substrateinterface.exceptions import SubstrateRequestException
 
 # Public RPC endpoints; the chain identity (genesis hash) is checked before any use.
 DEFAULT_ENDPOINTS = {
@@ -82,6 +83,43 @@ def commit_hash(
     return "0x" + hashlib.blake2b(encoded, digest_size=32).hexdigest()
 
 
+# subtensor's CustomTransactionError, in declaration order (common/src/transaction_error.rs)
+_TX_ERRORS = [
+    "ColdkeyInSwapSchedule",
+    "StakeAmountTooLow",
+    "BalanceTooLow",
+    "SubnetNotExists",
+    "HotkeyAccountDoesntExist",
+    "NotEnoughStakeToWithdraw",
+    "RateLimitExceeded",
+    "InsufficientLiquidity",
+    "SlippageTooHigh",
+    "TransferDisallowed",
+    "HotKeyNotRegisteredInNetwork",
+    "InvalidIpAddress",
+    "ServingRateLimitExceeded",
+    "InvalidPort",
+    "BadRequest",
+    "ZeroMaxAmount",
+    "InvalidRevealRound",
+    "CommitNotFound",
+    "CommitBlockNotInRevealRange",
+    "InputLengthsUnequal",
+    "UidNotFound",
+]
+
+
+def _refusal(e: SubstrateRequestException) -> str:
+    detail = e.args[0] if e.args else e
+    data = detail.get("data") if isinstance(detail, dict) else None
+    if isinstance(data, str) and data.startswith("Custom error: "):
+        try:
+            return _TX_ERRORS[int(data.removeprefix("Custom error: "))]
+        except (ValueError, IndexError):
+            pass
+    return str(data or detail)
+
+
 @dataclass
 class PendingReveal:
     commit_hash: str
@@ -122,7 +160,11 @@ class NetworkSubmitter:
     def _call(self, function: str, params: dict) -> tuple[bool, int | None, str | None]:
         call = self.s.compose_call("SubtensorModule", function, params)
         ext = self.s.create_signed_extrinsic(call=call, keypair=self.keypair)
-        receipt = self.s.submit_extrinsic(ext, wait_for_inclusion=True)
+        try:
+            receipt = self.s.submit_extrinsic(ext, wait_for_inclusion=True)
+        except SubstrateRequestException as e:
+            # refused before inclusion, e.g. a rate limit: reported, and tried again on a later cycle
+            return False, None, _refusal(e)
         if receipt.is_success:
             return True, int(self.s.get_block_number(receipt.block_hash)), None
         err = receipt.error_message
