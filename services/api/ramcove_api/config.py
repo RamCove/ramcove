@@ -47,10 +47,18 @@ class Settings:
     # the operator's signing key for admissions, reports and weight results.
     chain_endpoint: str = ""
     signer_key_file: Path | None = None
+    # Each hotkey submits once: after one of its submissions joins the queue (or the waiting list), that hotkey
+    # cannot submit again, so every submission costs a registration. None: on for the Bittensor networks, off on
+    # the development chain, whose published demo keys resubmit.
+    single_use_hotkeys: bool | None = None
 
     @property
     def simulated_chain(self) -> bool:
         return self.network == "ramcove-devchain"
+
+    @property
+    def hotkeys_single_use(self) -> bool:
+        return (not self.simulated_chain) if self.single_use_hotkeys is None else self.single_use_hotkeys
 
 
 def load_settings() -> Settings:
@@ -90,7 +98,19 @@ def load_settings() -> Settings:
         chain_endpoint=os.environ.get("RAMCOVE_CHAIN_ENDPOINT", "").strip()
         or DEFAULT_ENDPOINTS.get(network, ""),
         signer_key_file=Path(key_file) if key_file else None,
+        single_use_hotkeys=_optional_flag("RAMCOVE_SINGLE_USE_HOTKEYS"),
     )
+
+
+def _optional_flag(name: str) -> bool | None:
+    raw = os.environ.get(name, "").strip().lower()
+    if not raw:
+        return None
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    raise ConfigError(f"{name} must be 1 or 0, not {raw!r}")
 
 
 # Public endpoints by network name. The endpoint is never trusted: the reader checks its genesis hash against
