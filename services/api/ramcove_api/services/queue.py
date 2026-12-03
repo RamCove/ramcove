@@ -3,8 +3,10 @@
 Dispatch order = oldest admission key first among compatible queued jobs. Completion order is free.
 Promotion order is enforced separately in settlement.py.
 
-Each worker holds the current champion's fixed score, measured once when that champion was crowned. A
-challenger's evaluation is set against that score: one reading, a second only when the first is close.
+Each champion carries its fixed score and baselines: a winner's from its own evaluation, otherwise from the
+champion it was compared against, a restored stack's from before. Every worker takes them; only the tuned
+baseline is measured, once, when the profile is set up. A challenger's evaluation is set against that score:
+one reading, a second only when the first is close.
 """
 
 from __future__ import annotations
@@ -99,8 +101,12 @@ def lease_next(ctx: AppContext, worker_id: str) -> dict | None:
             return None
         profile = ctx.profile(conn, w.profile_id)
         champ = current_champion(conn, w.profile_id)
-        # the champion's score on this worker: measured once per champion, never again
         stale_cal = w.calibrated_champion_version != champ.version or w.calibrated_at is None
+        if stale_cal and champ.baselines:
+            # every champion carries its baselines: a worker takes them and is ready at once
+            give_baselines(conn, w.profile_id, champ.version, champ.baselines, worker_id=worker_id)
+            stale_cal = False
+        # only a champion without baselines, the tuned baseline when the profile is set up, is measured, once
         if stale_cal:
             job = conn.execute(
                 select(jobs)
@@ -209,6 +215,47 @@ CALIBRATION_KEYS = (
 def calibration_record(result: dict) -> dict:
     """What a worker keeps from a calibration: the champion's fixed scores, baselines and answers."""
     return {k: result[k] for k in CALIBRATION_KEYS if k in result}
+
+
+def give_baselines(
+    conn: Connection, profile_id: str, version: int, record: dict | None, worker_id: str | None = None
+) -> list[str]:
+    """Workers of the profile (or one of them) take a champion's baselines as their own: nothing is measured.
+    Without a record they are marked as not holding the champion's baselines."""
+    q = update(workers).where(workers.c.profile_id == profile_id)
+    if worker_id:
+        q = q.where(workers.c.id == worker_id)
+    if not record:
+        conn.execute(q.values(calibrated_champion_version=None))
+        return []
+    taken = []
+    for w in conn.execute(select(workers).where(workers.c.profile_id == profile_id)).all():
+        if worker_id and w.id != worker_id:
+            continue
+        conn.execute(
+            update(workers)
+            .where(workers.c.id == w.id)
+            .values(
+                calibrated_champion_version=version,
+                calibrated_at=now(),
+                readiness={**(w.readiness or {}), "calibration": record},
+            )
+        )
+        taken.append(w.id)
+    return taken
+
+
+def kept_baselines(conn: Connection, profile_id: str, version: int) -> dict | None:
+    """A worker's kept record for a champion version, for a champion from before champions carried their own."""
+    for w in conn.execute(
+        select(workers)
+        .where(workers.c.profile_id == profile_id, workers.c.calibrated_champion_version == version)
+        .order_by(workers.c.calibrated_at.desc())
+    ).all():
+        rec = (w.readiness or {}).get("calibration") or {}
+        if rec.get("capacity_milli_rps"):
+            return dict(rec)
+    return None
 
 
 def champion_own_answers(conn: Connection, champ, profile, bank: dict | None) -> dict | None:
@@ -484,6 +531,17 @@ def complete(ctx: AppContext, worker_id: str, job_id: str, result: dict) -> dict
                     calibrated_champion_version=job.champion_version, calibrated_at=now(), readiness=readiness
                 )
             )
+            if result.get("capacity_milli_rps"):
+                # the champion keeps the first measurement of its baselines; every other worker takes them
+                conn.execute(
+                    update(champions)
+                    .where(
+                        champions.c.profile_id == job.profile_id,
+                        champions.c.version == job.champion_version,
+                        champions.c.baselines.is_(None),
+                    )
+                    .values(baselines=readiness["calibration"])
+                )
             if (
                 champ.version == job.champion_version
                 and not champ.capacity_measured
@@ -789,6 +847,17 @@ def _store_answers(conn: Connection, job, worker_id: str, result: dict) -> None:
     readiness = dict(w.readiness)
     readiness["calibration"] = {**readiness.get("calibration", {}), "answers": answers}
     conn.execute(update(workers).where(workers.c.id == worker_id).values(readiness=readiness))
+    champ = conn.execute(
+        select(champions).where(
+            champions.c.profile_id == job.profile_id, champions.c.version == job.champion_version
+        )
+    ).first()
+    if champ is not None and champ.baselines:
+        conn.execute(
+            update(champions)
+            .where(champions.c.profile_id == job.profile_id, champions.c.version == job.champion_version)
+            .values(baselines={**champ.baselines, "answers": answers})
+        )
 
 
 def _complete_evaluation(

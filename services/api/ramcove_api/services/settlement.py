@@ -22,13 +22,14 @@ from ..store.schema import (
     profile_versions,
     submissions,
     weight_plans,
-    workers,
 )
 from .context import AppContext
 from .queue import (
     _lose,
     calibration_record,
     current_champion,
+    give_baselines,
+    kept_baselines,
     king_queue,
     promoted_gains_since,
     requeue_evaluation,
@@ -100,12 +101,12 @@ def settle(conn: Connection, ctx: AppContext, profile_id: str) -> list[dict]:
     return actions
 
 
-def adopt_winner_baselines(conn: Connection, profile, sub, version: int, score: int) -> str | None:
-    """A winner's checks measured, on the worker that judged it and under the same rules, every baseline a
-    calibration would: its score at the tighter cache budget, the short-request result, its accuracy under
-    load, and its answers. That worker keeps them as the new champion's, with the winning score, so it needs no
-    calibration. None when the winner checks did not run: the worker then measures
-    only the missing baselines, never the score."""
+def champion_baselines(conn: Connection, profile, sub, prev, score: int) -> dict | None:
+    """What a new champion is compared on besides its score, without measuring anything. A winner's checks
+    measured them on the worker that judged it, under the same rules: its score at the tighter cache budget, the
+    short-request result, accuracy under load and its answers. A champion whose winner checks never ran takes
+    those of the champion it was compared against, the tighter-budget score scaled by the same gain as its
+    score. None only when neither exists."""
     full = conn.execute(
         select(jobs)
         .where(
@@ -118,10 +119,20 @@ def adopt_winner_baselines(conn: Connection, profile, sub, version: int, score: 
         .limit(1)
     ).first()
     result = (full.result if full else None) or {}
+    record = _winner_record(result, score) or _carried_record(conn, prev, score, result)
+    if record is None:
+        return None
+    answers = _own_answers(conn, sub.id, profile, result)
+    if answers:
+        record["answers"] = answers
+    return record
+
+
+def _winner_record(result: dict, score: int) -> dict | None:
     own = result.get("as_champion") or {}
     if not (own.get("tight_capacity_milli_rps") and own.get("pctl")):
         return None
-    record = {
+    return {
         "capacity_milli_rps": score,
         "flag": "winning_score",
         "simulated": bool(result.get("simulated", True)),
@@ -131,24 +142,26 @@ def adopt_winner_baselines(conn: Connection, profile, sub, version: int, score: 
             if own.get(k)
         },
     }
-    answers = _own_answers(conn, sub.id, profile, result)
-    if answers:
-        record["answers"] = answers
-    w = conn.execute(
-        select(workers).where(workers.c.id == full.lease_worker, workers.c.profile_id == sub.profile_id)
-    ).first()
-    if w is None:
+
+
+def _carried_record(conn: Connection, prev, score: int, result: dict) -> dict | None:
+    if prev is None or not prev.capacity_milli_rps:
         return None
-    conn.execute(
-        update(workers)
-        .where(workers.c.id == w.id)
-        .values(
-            calibrated_champion_version=version,
-            calibrated_at=now(),
-            readiness={**(w.readiness or {}), "calibration": record},
+    base = prev.baselines or kept_baselines(conn, prev.profile_id, prev.version)
+    if not base:
+        return None
+    record = {
+        "capacity_milli_rps": score,
+        "flag": "carried",
+        "simulated": bool(result.get("simulated", base.get("simulated", True))),
+        "carried_from_version": prev.version,
+        **{k: base[k] for k in ("pctl", "under_load", "kv_tokens", "peak_gpu_mib") if base.get(k)},
+    }
+    if base.get("tight_capacity_milli_rps"):
+        record["tight_capacity_milli_rps"] = int(
+            base["tight_capacity_milli_rps"] * score / prev.capacity_milli_rps
         )
-    )
-    return w.id
+    return record
 
 
 def _own_answers(conn: Connection, sub_id: str, profile, full_result: dict) -> dict | None:
@@ -205,6 +218,7 @@ def promote(conn: Connection, ctx: AppContext, profile, sub, compared_version: i
     base = prev.capacity_milli_rps or 0
     # the score it won with is final: published now and never measured again (no calibration)
     score = int(base * (1 + (sub.bound_gain_ppm or 0) / 1e6)) if base else None
+    baselines = champion_baselines(conn, profile, sub, prev, score) if score else None
     conn.execute(
         champions.insert().values(
             profile_id=sub.profile_id,
@@ -216,6 +230,7 @@ def promote(conn: Connection, ctx: AppContext, profile, sub, compared_version: i
             capacity_milli_rps=score,
             capacity_measured=score is not None,
             bound_gain_ppm=sub.bound_gain_ppm,
+            baselines=baselines,
             status="current",
             attribution={
                 "components": [
@@ -239,11 +254,8 @@ def promote(conn: Connection, ctx: AppContext, profile, sub, compared_version: i
         outcome_code="promoted",
         outcome_summary=f"Promoted to champion version {new_version}.",
     )
-    conn.execute(
-        update(workers).where(workers.c.profile_id == sub.profile_id).values(calibrated_champion_version=None)
-    )
-    if score:
-        adopt_winner_baselines(conn, profile, sub, new_version, score)
+    # every worker of the profile takes the new champion's baselines: none measures them
+    give_baselines(conn, sub.profile_id, new_version, baselines)
     audit.append(
         conn,
         "controller",
@@ -484,44 +496,43 @@ def suspend_and_rollback(
 def restore_calibrations(
     conn: Connection, profile_id: str, rule_hash: str, prev, new_version: int
 ) -> list[str]:
-    """Give each worker back its calibration of the stack a rollback restores: the latest one it completed for a
-    champion with the same artifact, under the same rules. The same code on the same worker measures the same,
-    so it is not measured again. A worker without one is marked uncalibrated and calibrates the restored
-    version. Answers to a newer question bank are refreshed by the first evaluation, as after a rotation."""
-    reused = []
-    for w in conn.execute(select(workers).where(workers.c.profile_id == profile_id)).all():
-        row = (
-            conn.execute(
-                select(jobs.c.result)
-                .select_from(
-                    jobs.join(
-                        champions,
-                        (champions.c.profile_id == jobs.c.profile_id)
-                        & (champions.c.version == jobs.c.champion_version),
-                    )
-                )
-                .where(
-                    jobs.c.profile_id == profile_id,
-                    jobs.c.stage == "calibration",
-                    jobs.c.status == "done",
-                    jobs.c.lease_worker == w.id,
-                    jobs.c.rule_hash == rule_hash,
-                    champions.c.artifact_sha256.is_not_distinct_from(prev.artifact_sha256 if prev else None),
-                )
-                .order_by(jobs.c.updated_at.desc())
-                .limit(1)
-            ).first()
-            if prev
-            else None
-        )
-        if row and (row.result or {}).get("capacity_milli_rps"):
-            readiness = {**(w.readiness or {}), "calibration": calibration_record(row.result)}
-            conn.execute(
-                update(workers)
-                .where(workers.c.id == w.id)
-                .values(calibrated_champion_version=new_version, calibrated_at=now(), readiness=readiness)
+    """The stack a rollback restores was measured before: the restored version keeps its baselines, and every
+    worker of the profile takes them, so nothing is measured again. A version from before champions carried
+    their baselines falls back on the latest calibration of the same stack under the same rules. Answers to a
+    newer question bank are refreshed by the first evaluation, as after a rotation."""
+    record = (prev.baselines if prev else None) or (
+        _measured_stack(conn, profile_id, rule_hash, prev) if prev else None
+    )
+    if record and prev and prev.capacity_milli_rps:
+        record = {**record, "capacity_milli_rps": prev.capacity_milli_rps}  # the score it is published with
+    conn.execute(
+        update(champions)
+        .where(champions.c.profile_id == profile_id, champions.c.version == new_version)
+        .values(baselines=record)
+    )
+    return give_baselines(conn, profile_id, new_version, record)
+
+
+def _measured_stack(conn: Connection, profile_id: str, rule_hash: str, prev) -> dict | None:
+    row = conn.execute(
+        select(jobs.c.result)
+        .select_from(
+            jobs.join(
+                champions,
+                (champions.c.profile_id == jobs.c.profile_id)
+                & (champions.c.version == jobs.c.champion_version),
             )
-            reused.append(w.id)
-        else:
-            conn.execute(update(workers).where(workers.c.id == w.id).values(calibrated_champion_version=None))
-    return reused
+        )
+        .where(
+            jobs.c.profile_id == profile_id,
+            jobs.c.stage == "calibration",
+            jobs.c.status == "done",
+            jobs.c.rule_hash == rule_hash,
+            champions.c.artifact_sha256.is_not_distinct_from(prev.artifact_sha256),
+        )
+        .order_by(jobs.c.updated_at.desc())
+        .limit(1)
+    ).first()
+    if row and (row.result or {}).get("capacity_milli_rps"):
+        return calibration_record(row.result)
+    return None
