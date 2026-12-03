@@ -275,8 +275,10 @@ export default async function DocsPage() {
               <li>
                 Then it joins the queue, free of charge. Joining needs a hotkey registered on the subnet. If
                 the queue is full you join the free waiting list and are invited
-                when capacity frees. There is no daily limit; you may have one
-                active submission per hotkey, and one per lineage name.
+                when capacity frees. There is no daily limit, but each hotkey
+                submits once: register a fresh hotkey for every submission (a
+                submission refused by the free checks leaves the hotkey unused).
+                One lineage name has one active submission at a time.
               </li>
               <li>
                 Your place in line is the finalized block at admission and your
