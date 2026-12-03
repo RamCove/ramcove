@@ -28,8 +28,10 @@ scoring jobs; where only the operator scores, it has nothing to gate.
   a worker in a second evaluation group. The `bootstrap` block is renamed `deployment`, and the shadow
   validator leaves the demo seed. Mainnet mode no longer forces reproduction, which operator-only evaluation
   could never satisfy.
-- Network submission in `ramcove-validator` comes with the release that pins the operator's production signing
-  key and submits through commit-reveal; this release submits on the development chain.
+- Network submission in `ramcove-validator`: the operator's testnet signing key is pinned, and the validator
+  signs with its own wallet hotkey. When the subnet runs commit-reveal it commits a salted hash of the weights and
+  reveals them in the reveal epoch, keeping the salt on disk in between; otherwise it calls `set_weights`. The
+  mainnet key is pinned with the mainnet release.
 
 **Consequences.** Validators other than the operator need stake and a CPU machine, not an H100, and hold no
 question bank. They trust the operator's measurement rather than checking it; what they can check is that the

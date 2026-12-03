@@ -69,6 +69,12 @@ uv run ramcove-miner submit --artifact artifact.tar.gz --key-uri //RamCoveDemoMi
 uv run ramcove-validator --key-uri //RamCoveDemoValidatorWeights --once
 ```
 
+On the test network a validator uses its registered Bittensor hotkey (network mode):
+
+```bash
+ramcove-validator --api https://<operator host>:8788 --wallet <wallet> --hotkey <hotkey>
+```
+
 ```bash
 uv run ramcove-ctl scenario --list   # seeded scenarios
 uv run ramcove-ctl scenario busy     # drives the real services; takes a few minutes
