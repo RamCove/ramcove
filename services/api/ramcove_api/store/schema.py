@@ -329,6 +329,10 @@ champions = Table(
     Column("status", String(16), nullable=False),
     Column("attribution", JSONB, nullable=False),
     Column("status_reason", Text),
+    # what later evaluations set a challenger against, besides the score: the score at the tighter cache budget,
+    # the short-request result, accuracy under load, memory figures and the champion's answers. Every worker
+    # of the profile takes them from here; a champion change never measures them (ADR 0016)
+    Column("baselines", JSONB),
     ts("promoted_at", False, True),
     PrimaryKeyConstraint("profile_id", "version"),
     CheckConstraint("status IN ('current','superseded','suspended','retired','rolled_back')", name="status"),
