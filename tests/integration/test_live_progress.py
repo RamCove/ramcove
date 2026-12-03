@@ -124,7 +124,8 @@ def test_an_evaluation_reports_every_part_of_the_workflow(ctx):
         seen.append,
     )
     steps = [e["step"] for e in seen]
-    assert steps[0] == "reading"  # the reading comes first; quality follows only a reading that clears the rule
+    # the reading comes first; quality follows only a reading that clears the rule
+    assert steps[0] == "reading"
     reading = next(e for e in seen if e["step"] == "reading")
     assert reading["run"] == 1 and reading["over_champion_ppm"] == 0
     assert public.progress_label(reading).startswith("Capacity reading 1: run 1 at the champion's score")
