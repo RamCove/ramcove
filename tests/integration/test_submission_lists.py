@@ -134,3 +134,13 @@ def test_every_miner_is_listed_searchable_and_sortable(world):
     assert public.miners_page(ctx, q=bao_hk[:7])["total"] == 1
     assert public.miners_page(ctx, q="no-such-miner")["total"] == 0
     assert all("…" in m["hotkey"] for m in page["items"])  # masked
+
+
+def test_a_best_gain_of_zero_ranks_above_a_negative_one(world):
+    ctx, ids = world
+    _set(ctx, ids[2], bound_gain_ppm=0)  # bao: 0.00%
+    _set(ctx, ids[3], state="not_promoted", bound_gain_ppm=-50_000)  # cyd: -5.00%
+    ranked = [m["hotkey"] for m in public.miners_page(ctx)["items"]]
+    bao, cyd = (public.mask_hotkey(hotkey(k)[0]) for k in ("miner-bao", "miner-cyd"))
+    assert ranked.index(bao) < ranked.index(cyd)
+    assert [m["hotkey"] for m in public.dashboard(ctx)["miners"]] == ranked
