@@ -359,7 +359,6 @@ export default async function DashboardPage({
             <QueueTab inQueue={inQueue} waitingList={onWaitingList} />
           )}
           {tab === "kings" && <KingsTab data={data} kings={kings} />}
-          {tab === "rejected" && <RejectionReasons reasons={data.rejection_reasons} />}
           {list && (
             <ListView
               tab={tab}
@@ -951,28 +950,6 @@ function KingsTab({ data, kings }: { data: Dashboard; kings: King[] }) {
         </p>
       ) : null}
     </Card>
-  );
-}
-
-function RejectionReasons({
-  reasons,
-}: {
-  reasons: Dashboard["rejection_reasons"];
-}) {
-  if (reasons.length === 0) return null;
-  return (
-    <ul className="flex flex-wrap gap-2">
-      {reasons.map((r) => (
-        <li
-          key={r.code}
-          className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[13px]"
-          title={r.example ?? undefined}
-        >
-          <span className="num font-mono text-danger">{r.count}</span>
-          <span className="text-text">{r.code.replace(/_/g, " ")}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
 
