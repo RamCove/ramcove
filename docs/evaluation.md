@@ -194,7 +194,7 @@ and losing it changes nothing but the page. The vocabulary is in
 | One evaluation (quality, check, reading) | 2.24 | the submission's booking |
 | **Booked per admission** | **2.41** | the queue's two-week capacity |
 | Winner checks | 3.57 | the reserve |
-| A new champion's missing baselines, at most (none when its winner checks ran) | 6.51 | the reserve |
+| A new champion | 0 | nothing is measured: it keeps its score and baselines |
 
 The reserve is 20% of each worker's week, published with the queue. All of it is the operator's GPU time:
 miners pay no submission fee.

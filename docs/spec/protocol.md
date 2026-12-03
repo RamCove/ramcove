@@ -77,20 +77,27 @@ bank (section 2.8).
 A champion's score is **the score it won with**: the previous champion's score times one plus its bound
 gain, published when it is crowned and never measured again. Its evaluation already compared it with the
 previous champion on the same worker under the same rules, and measuring the same stack again only gives
-another noisy sample. Its winner checks measured the other baselines a worker needs on that same worker:
-the tighter-budget capacity (the memory-evidence reading), the short-request (P-ctl) result, accuracy under
-load, and its answers to the bank. The worker that judged it keeps them as the champion's, so a promotion
-needs no calibration and the queue goes on at once.
+another noisy sample.
 
-Only version 0, the tuned baseline, has no winning score: each worker measures it once when the profile
-version starts (a search confirmed by three fresh runs, then the tighter budget and P-ctl). A worker that
-lacks a champion's baselines (another worker, or a champion whose winner checks never ran) measures only
-those baselines and keeps the published score; the score is never searched
-again. Workers of one profile run the same GPU model, so one published score holds on each. An emergency rollback restores a stack that was
-measured before: each worker that calibrated it under the same profile gets that calibration back, so the
-queue goes on at once; only a worker that never measured it calibrates it. A calibration still measuring the
-suspended champion is cancelled, and its worker stops it at its next progress report. *Where: `ramcove_evaluator.pipeline.calibrate`,
-`ramcove_api.services.queue`.*
+**A champion carries its baselines, and a champion change never calibrates.** Besides the score, an
+evaluation sets a challenger against the champion's tighter-budget capacity (the memory-evidence reading),
+its short-request (P-ctl) result, its accuracy under load, its memory figures and its answers to the bank.
+These live on the champion record (`champions.baselines`), and every worker of the profile takes them from
+there; workers of one profile run the same GPU model, so one set holds on each.
+
+- A winner's winner checks measured them on the worker that judged it, under the same rules, and its
+  screening and evaluation answered the bank.
+- A champion whose winner checks never ran carries the baselines of the champion it was compared against:
+  the tighter-budget capacity scaled by the same gain as its score, the rest as they were. Its answers are
+  its own, from its screening and evaluation.
+- An emergency rollback restores the baselines of the version it restores. A calibration still running at
+  the rollback (only possible for a champion from before champions carried their baselines) is cancelled,
+  and its worker stops it at its next progress report.
+
+Only a champion without baselines is measured: version 0, the tuned baseline, once when the profile (or a
+new profile version with new rules) is set up. The first worker to measure it stores the result on the
+champion, and every other worker takes it. *Where: `ramcove_api.services.settlement.champion_baselines`,
+`ramcove_api.services.queue.give_baselines`, `ramcove_evaluator.pipeline.calibrate`.*
 
 ### 2.7 One evaluation
 

@@ -457,8 +457,8 @@ def suspend_and_rollback(
         )
     ).all():
         requeue_evaluation(conn, ctx, other, f"rollback to a safe stack (version {new_version})")
-    # the restored stack was measured before: each worker that calibrated it under this profile keeps that score
-    # and the queue goes on at once; only a worker that never measured it calibrates it now
+    # the restored stack was measured before: the restored version keeps its baselines, every worker takes them
+    # and the queue goes on at once
     reused = restore_calibrations(conn, profile_id, profile.rule_hash(), prev, new_version)
     # a calibration still measuring the suspended champion is cancelled: its worker stops it at its next report
     conn.execute(
