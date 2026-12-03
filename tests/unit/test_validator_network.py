@@ -114,9 +114,7 @@ def test_set_weights_when_commit_reveal_is_off(tmp_path):
     sub = NetworkSubmitter(chain, Keypair.create_from_seed(SEED), 65000, tmp_path / "reveals.json")
     out = sub.submit([2], [65535], 0, "h")
     assert out["ok"] and out["mode"] == "set_weights"
-    assert chain.calls == [
-        ("set_weights", {"netuid": 65000, "dests": [2], "weights": [65535], "version_key": 0})
-    ]
+    assert chain.calls == [("set_weights", {"netuid": 65000, "dests": [2], "weights": [65535], "version_key": 0})]
     assert sub.pending == []
 
 
