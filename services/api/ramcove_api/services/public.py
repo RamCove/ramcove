@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import re
+import threading
 import time
 from datetime import timedelta
 from typing import Any
@@ -187,19 +188,38 @@ log = logging.getLogger(__name__)
 
 
 def hotkey_uids(ctx: AppContext, conn) -> dict[str, int]:
-    """Each registered hotkey's UID on the subnet, for display next to the masked hotkey. A chain that cannot
-    be read shows the last map (or none) rather than failing the page."""
+    """Each registered hotkey's UID on the subnet, for display next to the masked hotkey. A request never waits
+    on the chain for it, except the very first after a start: a map older than UID_CACHE_S is served as it is
+    while one background read replaces it. A chain that cannot be read keeps the last map (or none)."""
     if ctx.settings.simulated_chain:
         return dict(ctx.chain(conn).hotkey_uid_map(ctx.settings.netuid)[1])
     key = (ctx.settings.network, ctx.settings.netuid)
     hit = _uid_cache.get(key)
-    if hit and time.monotonic() - hit[0] < UID_CACHE_S:
-        return hit[1]
+    if hit is None:
+        return _read_uids(ctx, key)
+    if time.monotonic() - hit[0] >= UID_CACHE_S and key not in _uid_reading:
+        with _uid_lock:
+            start = key not in _uid_reading
+            _uid_reading.add(key)
+        if start:
+            threading.Thread(target=_read_uids, args=(ctx, key), daemon=True, name="uid-map").start()
+    return hit[1]
+
+
+_uid_lock = threading.Lock()
+_uid_reading: set[tuple[str, int]] = set()
+
+
+def _read_uids(ctx: AppContext, key: tuple[str, int]) -> dict[str, int]:
+    hit = _uid_cache.get(key)
     try:
-        uids = dict(ctx.chain(conn).hotkey_uid_map(ctx.settings.netuid)[1])
+        # the network chain needs no database connection, so this also runs off a request
+        uids = dict(ctx.chain(None).hotkey_uid_map(ctx.settings.netuid)[1])
     except Exception as e:  # noqa: BLE001 - display only
         log.warning("hotkey UIDs could not be read: %s", e)
         uids = hit[1] if hit else {}
+    finally:
+        _uid_reading.discard(key)
     _uid_cache[key] = (time.monotonic(), uids)
     return uids
 
