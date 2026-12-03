@@ -12,7 +12,7 @@ from ramcove_protocol.canonical import record_hash, sha256_hex, signing_payload
 from ramcove_protocol.preflight import run_preflight
 from ramcove_protocol.reservation import can_admit
 from ramcove_protocol.state import S, next_state
-from sqlalchemy import Connection, func, select, update
+from sqlalchemy import Connection, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from ..signing import verify_sr25519
@@ -43,6 +43,18 @@ def lock_submission(conn: Connection, sub_id: str):
     if row is None:
         raise ServiceError("not_found", "submission not found", 404)
     return row
+
+
+def hotkey_used_by(conn: Connection, hotkey: str, other_than: str | None = None) -> str | None:
+    """The submission that used this hotkey up, if any: one that joined the queue or the waiting list. A
+    submission refused by the free checks, or withdrawn before joining, leaves the hotkey unused."""
+    q = select(submissions.c.id).where(
+        submissions.c.hotkey == hotkey,
+        or_(submissions.c.admitted_at.is_not(None), submissions.c.waitlisted_at.is_not(None)),
+    )
+    if other_than:
+        q = q.where(submissions.c.id != other_than)
+    return conn.execute(q.limit(1)).scalar()
 
 
 def preflight(ctx: AppContext, hotkey: str, data: bytes, signature_hex: str) -> dict[str, Any]:
@@ -84,6 +96,12 @@ def preflight(ctx: AppContext, hotkey: str, data: bytes, signature_hex: str) -> 
             result.fail("hotkey_mismatch", "manifest hotkey differs from the signed-in hotkey")
         # an excluded hotkey is refused here, in the free checks, before it can take a queue place
         excluded = ctx.setting(conn, "excluded_hotkeys", {}) or {}
+        if ctx.settings.hotkeys_single_use and hotkey_used_by(conn, hotkey):
+            result.fail(
+                "hotkey_used",
+                "this hotkey has already submitted, and each hotkey submits once: register a fresh hotkey on "
+                "the subnet for this submission",
+            )
         if hotkey in (excluded.get("hotkeys") or {}):
             result.fail(
                 "hotkey_excluded",
@@ -195,6 +213,13 @@ def admit(ctx: AppContext, sub_id: str, hotkey: str) -> dict[str, Any]:
                 "not_registered",
                 "joining the queue needs a hotkey registered on this subnet (the free checks do not); "
                 "register it and try again",
+                409,
+            )
+        if ctx.settings.hotkeys_single_use and hotkey_used_by(conn, hotkey, other_than=sub_id):
+            raise ServiceError(
+                "hotkey_used",
+                "this hotkey has already submitted, and each hotkey submits once: register a fresh hotkey on "
+                "the subnet and submit with it",
                 409,
             )
         advisory_lock(conn, f"capacity:{profile.profile_id}")
