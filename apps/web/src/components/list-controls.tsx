@@ -55,7 +55,7 @@ export function ListToolbar({
   function type(value: string) {
     setQ(value);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => go({ q: value.trim() }), 350);
+    timer.current = setTimeout(() => go({ q: value.trim() }), 250);
   }
   function now() {
     clearTimeout(timer.current);
