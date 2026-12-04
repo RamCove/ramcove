@@ -107,10 +107,14 @@ export default async function StatusPage() {
         </Card>
         <Card>
           <Stat
-            label="Chain writes"
-            value={s.meta.chain_writes_enabled ? "enabled" : "disabled"}
-            tone={s.meta.chain_writes_enabled ? "warn" : "default"}
-            hint="weight plans are proposed only"
+            label="Weights on chain"
+            value={s.meta.chain_writes_enabled ? "set by this server" : "set by validators"}
+            tone="default"
+            hint={
+              s.meta.chain_writes_enabled
+                ? "this server also writes to the chain"
+                : "this server signs the weight result and never writes to the chain; validators set the weights from it"
+            }
           />
         </Card>
         <Card>
