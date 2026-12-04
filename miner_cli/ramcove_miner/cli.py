@@ -204,6 +204,10 @@ def cmd_submit(args: argparse.Namespace) -> int:
         res = _check(client.post(f"/v1/miner/submissions/{sub}/admit", headers={"idempotency-key": sub}))
         if res["status"] == "waitlisted":
             print(f"waiting list: {res.get('message')}")
+            print(
+                "you are invited in order when capacity frees; to join the queue then, run this same command "
+                "again (it sends nothing new). Follow it with: ramcove-miner status --submission " + sub
+            )
             return 0
         a = res["admission"]
         block, index = a["admission_key"]
