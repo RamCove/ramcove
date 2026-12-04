@@ -59,6 +59,10 @@ queue is evaluation capacity (two weeks of booked work) and three rules:
   submit again, whatever the result: register a fresh hotkey for your next submission. A submission refused
   by the free checks, or withdrawn before it joined, leaves the hotkey unused. If you win, keep the winning
   hotkey registered: weight follows it.
+- **A duplicate locks the hotkey for a day.** Code that was already submitted, byte for byte or with only
+  whitespace changes, is refused as a duplicate, and that hotkey cannot submit anything for the next 24 hours
+  (`duplicate_lock`; ADR 0019). Other refusals (format, paths, signature, licences) do not lock: fix the
+  mistake and send again.
 - **One active submission per lineage name.** There are no rounds and no daily limit: submit again from a new
   hotkey as soon as your last submission has finished.
 
