@@ -132,6 +132,17 @@ The reading is the highest rate that passed, and it stops at the first rate that
 retried: one noisy run ends the reading where it is. Three runs is the expected length, which is why an
 evaluation is budgeted at 2.24 GPU-hours rather than the 17 runs the grid allows.
 
+### 5b. Reading rule 2.0 — paired traffic (profile versions that select it)
+
+A profile version can replace the reading above with **paired traffic** (ADR 0020). Each question-bank period has
+three secret traffic schedules. The champion runs each once at its fixed score; the worker keeps those runs for
+the rest of the period. The challenger runs the very same requests **6.09% faster** (two 3% steps) and must keep
+at least the champion's share of requests within the latency limits on **every** schedule, with nothing left
+unfinished and no more errors or timeouts than a run allows. It stops at the first schedule it does not hold.
+A win counts as a gain of exactly 6.09%; a loss is shown as below +6.1%. The tighter-budget memory evidence is
+judged the same way. Run twice on identical traffic the same engine repeats its result within 0.7 points, while
+the same engine on different schedules ranges over eight points: pairing removes that schedule luck.
+
 ### 6. The rule
 
 Gain `G = reading ÷ the champion's fixed score − 1`, in integer parts per million.
