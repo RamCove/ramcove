@@ -1,15 +1,16 @@
-# Public demo: the hosted site and its live backend
+# Public site: the hosted site and its live backend
 
 The hosted site (https://ramcove.com) is the web app on Vercel. Everything behind it — the API,
-PostgreSQL, the controller and two simulated workers — runs on the operator's host. Visitors see the same
-live competition as the local stack. The site only reads: it has no sign-in, and taking part happens
+PostgreSQL and the controller — runs on the operator's host, on the Bittensor test network; the evaluation
+worker runs on a separate H100 PCIe host and reaches the API through an SSH tunnel. Visitors see the live
+competition. The site only reads: it has no sign-in, and taking part happens
 from the command line (`ramcove-miner`, `ramcove-worker`), each with its own key.
 
 ```
 browser ──HTTPS──▶ Vercel (Next.js server) ──HTTPS + proxy key──▶ nginx :8788 ──▶ API 127.0.0.1:8787
                                                                                    ├─ PostgreSQL (docker)
                                                                                    ├─ controller
-                                                                                   └─ workers w-op-1, w-op-2
+                                                                                   └─ H100 worker (GPU host, SSH tunnel)
 operator ──on the host──▶ ramcove-ctl ────────────────────────────────────────────▶ API (local door)
            ──SSH tunnel──▶ local site 127.0.0.1:3787 ──────────────────────────────▶ API (local door)
 ```
@@ -91,8 +92,9 @@ Always run `nginx -t` on its own and reload only if it succeeds: the host serves
 door; the hosted site then shows that the API is unreachable. Removing `RAMCOVE_API_ORIGIN` from the Vercel
 project and redeploying switches it to the read-only snapshot instead.
 
-## What the demo is
+## What the public site is
 
-The RamCove subnet running in simulation mode for the public: the chain, the randomness and the GPU
-workers are simulated and every number they produce is labelled. It runs on a single host; a network
-deployment adds redundancy.
+The RamCove subnet in network mode on the Bittensor test network: submissions are evaluated on a real
+H100 PCIe 80 GB worker, and validators set weights on the chain from the operator's signed weight result.
+Each evaluation's test seeds still come from the operator's development randomness beacon, labelled where
+they appear. Simulation mode (a dev chain and simulated workers) is for local development only.

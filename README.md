@@ -18,11 +18,15 @@ This repository is the RamCove subnet: the miner tool, the operator's evaluation
 weight-setting program, and the operator's intake, queue, controller, API and website. It runs in two modes,
 chosen by configuration:
 
-- **Simulation mode** (`RAMCOVE_ENV=demo`), which the public demo at https://ramcove.com uses: a
-  deterministic dev chain, a simulated beacon and simulated GPU workers, so the whole competition can be
-  run end to end on one machine. Every number that comes from the simulation is labelled as such.
-- **Network mode** (`RAMCOVE_ENV=testnet`, then mainnet): the worker's VFIO provider runs candidates in a
-  hardware VM on a whole H100 (Profile 1: H100 PCIe), and admissions, weights and the audit anchor follow the chain.
+- **Network mode** (`RAMCOVE_ENV=testnet`, then mainnet), which https://ramcove.com runs today on the Bittensor
+  test network: submissions are evaluated on a real H100 PCIe 80 GB worker, and validators set weights on the
+  chain from the operator's signed weight result (the operator's own server never writes to the chain). Today each
+  candidate runs in a hardened container on the GPU (an internal network with no route out, a read-only file
+  system, no added privileges); the worker's VFIO provider, which runs each candidate in a hardware VM with no
+  network, is the target before mainnet.
+- **Simulation mode** (`RAMCOVE_ENV=demo`), for local development: a deterministic dev chain, a simulated beacon
+  and simulated GPU workers, so the whole competition can be run end to end on one machine. Every number that
+  comes from the simulation is labelled as such.
 
 | Part | What it is |
 |---|---|
