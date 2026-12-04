@@ -103,6 +103,8 @@ champion, and every other worker takes it. *Where: `ramcove_api.services.settlem
 
 ### 2.7 One evaluation
 
+The reading below is **reading rule 1.0**. A profile version can select **rule 2.0, paired traffic**, instead (`reading` section; ADR 0020): the champion and every challenger in a question-bank period run the same secret schedules, the challenger 6.09% faster, and it must keep at least the champion's share of requests within the limits on every schedule.
+
 One **reading** against the fixed score first: single runs step up a 3% grid from that score until one fails,
 up to the top of the grid; the reading is the highest rate that passed. The replacement rule (section 4)
 decides, with a second reading only when the first is close to the margin. Only a challenger whose readings
