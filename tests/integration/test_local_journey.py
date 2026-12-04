@@ -235,10 +235,14 @@ def winning_submission(ctx, miner: str, fixture: str, expected: str) -> dict:
     raise AssertionError(f"a clearly better stack was rejected {attempts} times: {rejected}")
 
 
-def test_a_resubmission_needs_a_changed_artifact(ctx):
+def test_a_resubmission_needs_a_changed_artifact(ctx, monkeypatch):
     """The path the journey takes after a noisy rejection, exercised on purpose: resubmitting the very
-    same artifact is refused as a duplicate, while a changed one is accepted."""
+    same artifact is refused as a duplicate, which locks the hotkey for 24 hours (ADR 0019); after that a
+    changed artifact is accepted."""
+    from datetime import timedelta
+
     from ramcove_api.services import intake
+    from ramcove_api.store.db import now
 
     from .helpers import hotkey
 
@@ -248,5 +252,9 @@ def test_a_resubmission_needs_a_changed_artifact(ctx):
     intake.withdraw(ctx, first["submission_id"], hk, "trying again")
     same = submit_fixture(ctx, "miner-ada", "fragmentation-aware-allocator", variant=0)
     assert not same["ok"] and "duplicate" in str(same).lower(), same
+    locked = submit_fixture(ctx, "miner-ada", "fragmentation-aware-allocator", variant=1)
+    assert [e["code"] for e in locked["errors"]] == ["duplicate_lock"], locked
+    later = now() + timedelta(hours=25)
+    monkeypatch.setattr(intake, "now", lambda: later)
     changed = submit_fixture(ctx, "miner-ada", "fragmentation-aware-allocator", variant=1)
     assert changed["ok"], changed
