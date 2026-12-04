@@ -24,6 +24,7 @@ from dataclasses import asdict
 from ramcove_protocol.canonical import record_hash
 from ramcove_protocol.rules import ProfileVersion
 from ramcove_protocol.scoring import (
+    Decision,
     GateSet,
     PairedQuality,
     QualityEvidence,
@@ -498,6 +499,140 @@ def _reading_record(cap, base: float) -> dict:
     }
 
 
+# ------------------------------------------------------------------ reading rule 2.0: paired traffic
+
+
+def _run_summary(g) -> dict:
+    return {
+        "attainment_bp": g.attainment_bp,
+        "offered": g.offered,
+        "errored_or_rejected": g.errored_or_rejected,
+        "drained_ok": g.drained_ok,
+        "ceiling_ok": g.ceiling_ok,
+    }
+
+
+def _cached_reference(
+    calibration: dict | None, key: str, bank: Bank, base: float, profile: ProfileVersion
+) -> dict | None:
+    """The champion's runs on this period's paired schedules at ``base`` (kept under ``key`` with this worker's
+    calibration: "paired" at the full cache budget, "paired_tight" at the tighter one), if already measured."""
+    ref = (calibration or {}).get(key)
+    rule = profile.reading
+    if not ref or rule is None:
+        return None
+    same = (
+        ref.get("bank_id") == bank.bank_id
+        and ref.get("base_milli_rps") == int(base * 1000)
+        and ref.get("load_steps") == rule.load_steps
+        and len(ref.get("schedules") or []) >= rule.schedules
+    )
+    return ref if same else None
+
+
+def _holds(ch: dict, champ: dict, gates) -> bool:
+    """The challenger, at the higher load, keeps at least the champion's share of requests within the limits on
+    the same requests, leaves nothing unfinished, stays under the memory ceiling, and has no more errored,
+    rejected or timed-out requests than the run's limit allows (or than the champion had)."""
+    errors_ok = (
+        ch["errored_or_rejected"] * 10_000 <= gates.max_error_bp * max(1, ch["offered"])
+        or ch["errored_or_rejected"] <= champ["errored_or_rejected"]
+    )
+    return (
+        ch["attainment_bp"] >= champ["attainment_bp"] and ch["drained_ok"] and ch["ceiling_ok"] and errors_ok
+    )
+
+
+def _paired_reading(
+    params: StackParams,
+    champion: StackParams,
+    base: float,
+    profile: ProfileVersion,
+    bank: Bank,
+    reference: dict | None,
+    budget_gib: float = FULL_BUDGET_GIB,
+    on_progress: Reporter | None = None,
+    step: str = "reading",
+):
+    """Reading rule 2.0. The period's paired schedules come from the bank's secret traffic seed, so every
+    challenger in the period, and the champion, run the very same requests. The champion runs each schedule once
+    at ``base`` (its fixed score at this cache budget), kept with this worker's calibration for the rest of the
+    period; the challenger runs it ``load_steps`` grid steps faster and must hold the champion's share on every
+    schedule. It stops at the first schedule it does not hold.
+
+    Returns (CapacityResult, run logs by label, the reading record, the champion's reference if measured now)."""
+    rule = profile.reading
+    assert rule is not None
+    factor = (1 + profile.replacement.grid_step_ppm / 1e6) ** rule.load_steps
+    seeds = [f"{bank.traffic_seed}:paired:{j}" for j in range(rule.schedules)]
+    ref, fresh = reference, None
+    if ref is None:
+        schedules = []
+        for j, s in enumerate(seeds):
+            send(
+                on_progress,
+                "paired_reference",
+                run=j + 1,
+                runs=len(seeds),
+                rate_milli_rps=int(base * 1000),
+                budget="tight" if budget_gib < FULL_BUDGET_GIB else "full",
+            )
+            _, g = _run(
+                champion, s, base, profile.latency, budget_gib=budget_gib, window_s=READING_WINDOW_S * factor
+            )
+            schedules.append(_run_summary(g))
+        ref = fresh = {
+            "bank_id": bank.bank_id,
+            "base_milli_rps": int(base * 1000),
+            "load_steps": rule.load_steps,
+            "schedules": schedules,
+        }
+    runs: dict[str, list] = {}
+    trace: list[tuple[int, bool]] = []
+    details = []
+    held_all = True
+    for j, s in enumerate(seeds):
+        send(
+            on_progress,
+            step,
+            reading=1,
+            run=j + 1,
+            runs=len(seeds),
+            rate_milli_rps=int(base * factor * 1000),
+            over_champion_ppm=int(round((factor - 1) * 1e6)),
+        )
+        logs, g = _run(params, s, base, profile.latency, budget_gib=budget_gib, speedup=factor)
+        label = f"reading-run{j}"
+        runs[label] = logs
+        ch, champ = _run_summary(g), ref["schedules"][j]
+        held = _holds(ch, champ, profile.latency)
+        trace.append((rule.load_steps, held))
+        details.append(
+            {
+                "schedule": j + 1,
+                "champion_attainment_bp": champ["attainment_bp"],
+                "challenger_attainment_bp": ch["attainment_bp"],
+                "challenger_errored_or_rejected": ch["errored_or_rejected"],
+                "held": held,
+            }
+        )
+        if not held:
+            held_all = False
+            break
+    cap = CapacityResult(
+        base * factor if held_all else 0.0,
+        rule.load_steps if held_all else None,
+        "paired" if held_all else "paired_not_held",
+        len(trace),
+        tuple(trace),
+        "reading-run" if held_all else None,
+    )
+    record = {**_reading_record(cap, base), "rule": "2.0", "paired": details}
+    if held_all:  # the load it held, to the nearest milli-req/s (not truncated, so +6.09% reads as such)
+        record["challenger_milli_rps"] = round(base * factor * 1000)
+    return cap, runs, record, fresh
+
+
 def _memory_evidence(
     params: StackParams,
     cap_rps: float,
@@ -593,7 +728,38 @@ def evaluate(
     ]
     seed = f"{bank.traffic_seed}:{seed}"
     readings, reading_runs, decision, cap = [], [], None, None
-    for n in range(2):
+    if profile.reading_rule == "2.0":
+        cap, runs, record, fresh = _paired_reading(
+            params,
+            champion,
+            base,
+            profile,
+            bank,
+            _cached_reference(champion_calibration, "paired", bank, base, profile),
+            FULL_BUDGET_GIB,
+            on_progress,
+        )
+        gpu += RUN_CENTI * (cap.runs + (len(fresh["schedules"]) if fresh else 0))
+        if fresh:
+            result["champion_paired"] = fresh
+        readings.append(record)
+        reading_runs.extend(logs for label, logs in runs.items() if cap.index is not None)
+        # a win is exactly the extra load the rule asks for; a loss is below it
+        gain = (
+            round(((1 + profile.replacement.grid_step_ppm / 1e6) ** profile.reading.load_steps - 1) * 1e6)
+            if cap.index is not None
+            else Reading("r0", 0, 0, record["champion_milli_rps"], "").gain_ppm()
+        )
+        held = sum(1 for d in record["paired"] if d["held"])
+        decision = Decision(
+            "win" if cap.index is not None else "lose",
+            gain,
+            1,
+            (
+                f"paired traffic: held the champion's share on {held} of {len(record['paired'])} schedules run",
+            ),
+        )
+    for n in range(0 if profile.reading_rule == "2.0" else 2):
         cap, runs = _reading(
             params,
             base,
