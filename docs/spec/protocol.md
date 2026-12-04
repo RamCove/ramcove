@@ -37,7 +37,7 @@ No candidate code is executed. Checks: archive size (20 MiB, 80 MiB unpacked, 2,
 (no absolute paths, no `..`, no symlinks, hard links or device nodes, no duplicate entries, bounded gzip
 output), required manifest fields, hotkey signature over the artifact hash, profile version, allowed and
 forbidden paths from the diff, declared licences, exact duplicates and cosmetic duplicates (normalized
-diff hash). No daily limit. One active submission per lineage. On the Bittensor networks each hotkey submits
+diff hash). No daily limit, but a hotkey refused for an exact or cosmetic duplicate cannot send again for 24 hours (`duplicate_lock`, ADR 0019); other refusals can be fixed and sent again at once. One active submission per lineage. On the Bittensor networks each hotkey submits
 once (ADR 0017): a hotkey whose submission joined the queue or the waiting list is refused here
 (`hotkey_used`) and again at admission; one whose submission never joined stays unused.
 *Where: `ramcove_protocol.preflight`, `ramcove_api.services.intake`.*

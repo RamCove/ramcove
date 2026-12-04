@@ -278,6 +278,8 @@ export default async function DocsPage() {
                 when capacity frees. There is no daily limit, but each hotkey
                 submits once: register a fresh hotkey for every submission (a
                 submission refused by the free checks leaves the hotkey unused).
+                Sending code that was already submitted, unchanged or with only
+                whitespace changes, is refused and locks that hotkey for 24 hours.
                 One lineage name has one active submission at a time.
               </li>
               <li>
