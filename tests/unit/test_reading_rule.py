@@ -41,3 +41,12 @@ def test_rule_2_is_its_own_profile_version_with_its_own_hash():
 def test_a_malformed_reading_rule_is_refused(reading):
     with pytest.raises(ValidationError):
         ProfileVersion.model_validate({**raw(), "reading": reading})
+
+
+def test_profile_1_3_0_is_1_2_0_with_reading_rule_2():
+    one, two = raw("1.2.0"), raw("1.3.0")
+    assert {k: v for k, v in two.items() if k not in ("version", "reading")} == {
+        k: v for k, v in one.items() if k != "version"
+    }
+    p = ProfileVersion.model_validate(two)
+    assert p.version == "1.3.0" and p.reading_rule == "2.0" and p.reading == ReadingRule()
