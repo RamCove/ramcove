@@ -84,10 +84,10 @@ def test_submit_after_preflight_reuses_the_submission(miner, capsys):
     assert miner_cli.main(["submit", "--artifact", artifact, "--key-uri", URI]) == 0
     out = capsys.readouterr().out
     assert "free checks: passed" in out and f"submission {first['submission_id']}" in out, out
-    # it has left the free-checks state (the simulated test workers put hand-written code on the waiting list),
-    # so sending the same bytes again is a duplicate
+    # it is on the waiting list (the simulated test workers put hand-written code there): sending the same bytes
+    # again is how a later invitation is accepted, so it is the same submission, not a duplicate
     late = preflight(capsys, artifact)
-    assert not late["ok"] and [e["code"] for e in late["errors"]] == ["exact_duplicate"], late
+    assert late["ok"] and late["submission_id"] == first["submission_id"], late
 
 
 def test_withdraw_frees_the_hotkey_for_a_changed_artifact(miner, capsys):
