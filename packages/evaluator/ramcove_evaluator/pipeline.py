@@ -71,8 +71,11 @@ def _run(
     window_s: float | None = None,
     live: bool = False,
     ctl: bool = False,
+    speedup: float = 1.0,
 ):
-    kw = {} if window_s is None else {"window_s": window_s}
+    kw: dict = {} if window_s is None else {"window_s": window_s}
+    if speedup != 1.0:
+        kw["speedup"] = speedup
     if _sim(stack):
         return run_once(stack, seed, rps, gates, budget_gib=budget_gib, live=live, ctl=ctl, **kw)
     return stack.run(seed, rps, gates, budget_gib=budget_gib, live=live, ctl=ctl, **kw)

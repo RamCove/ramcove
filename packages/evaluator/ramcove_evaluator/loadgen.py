@@ -54,6 +54,17 @@ def pmem_schedule(seed: str, rps: float, window_s: float, bursts: bool = True):
     return out
 
 
+def paired_schedule(seed: str, rps: float, window_s: float, speedup: float = 1.0):
+    """Reading rule 2.0: the P-mem schedule drawn at ``rps`` over ``window_s * speedup`` seconds, with every time
+    divided by ``speedup``. The champion runs it at speedup 1 over the longer window; the challenger gets the very
+    same requests, in the same order and with the same gaps between them, ``speedup`` times faster, so they fit a
+    window of ``window_s``. Bursts, set as shares of the drawn window, land at the same shares of either window."""
+    return [
+        (at / speedup, item, conv, follow)
+        for at, item, conv, follow in pmem_schedule(seed, rps, window_s * speedup)
+    ]
+
+
 def pctl_schedule(seed: str, rps: float, window_s: float):
     """P-ctl: short single-turn requests (prompt <= 1,500 tokens), a compute-bound regression control."""
     r = random.Random(seed + f":ctl:{rps:.4f}")
@@ -260,6 +271,7 @@ def run_once(
     drain_s: float = DRAIN_S,
     live: bool = False,
     ctl: bool = False,
+    speedup: float = 1.0,
 ) -> tuple[list[RequestLog], RunGates]:
     sim_seed = int(
         hashlib.sha256(f"{seed}:{rps:.4f}:{params.name}:{live}:{ctl}".encode()).hexdigest()[:16], 16
@@ -272,9 +284,12 @@ def run_once(
         firsts, live_map = plive_schedule(seed, rps, window_s)
         logs = simulate_run(params, firsts, window_s, drain_s, budget_gib, gates, sim_seed, live_map)
     else:
-        logs = simulate_run(
-            params, pmem_schedule(seed, rps, window_s), window_s, drain_s, budget_gib, gates, sim_seed
+        schedule = (
+            paired_schedule(seed, rps, window_s, speedup)
+            if speedup != 1.0
+            else pmem_schedule(seed, rps, window_s)
         )
+        logs = simulate_run(params, schedule, window_s, drain_s, budget_gib, gates, sim_seed)
     # only the P-mem schedule has bursts; the control and multi-turn runs have none to recover from
     bursts = () if (ctl or live) else tuple(b * window_s for b in BURST_STARTS)
     return logs, per_run_gates(

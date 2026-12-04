@@ -38,6 +38,7 @@ from .loadgen import (
     DRAIN_S,
     READING_WINDOW_S,
     RunGates,
+    paired_schedule,
     pctl_schedule,
     per_run_gates,
     plive_schedule,
@@ -362,8 +363,10 @@ class RealStack:
         drain_s: float = DRAIN_S,
         live: bool = False,
         ctl: bool = False,
+        speedup: float = 1.0,
     ) -> tuple[list[RequestLog], RunGates]:
-        """One open-loop run at ``rps``: the real counterpart of ``loadgen.run_once``."""
+        """One open-loop run at ``rps``: the real counterpart of ``loadgen.run_once``. With ``speedup`` the
+        P-mem traffic is the paired schedule (reading rule 2.0) played that many times faster."""
         base = self._ready(budget_gib / FULL_BUDGET_GIB)
         if ctl:
             logs = self._open_loop(base, pctl_schedule(seed, rps, window_s), gates, window_s, drain_s)
@@ -371,7 +374,12 @@ class RealStack:
             firsts, live_map = plive_schedule(seed, rps, window_s)
             logs = asyncio.run(self._live(base, firsts, live_map, gates, window_s, drain_s))
         else:
-            logs = self._open_loop(base, pmem_schedule(seed, rps, window_s), gates, window_s, drain_s)
+            schedule = (
+                paired_schedule(seed, rps, window_s, speedup)
+                if speedup != 1.0
+                else pmem_schedule(seed, rps, window_s)
+            )
+            logs = self._open_loop(base, schedule, gates, window_s, drain_s)
         ceiling_ok = self._note_memory()
         bursts = () if (ctl or live) else tuple(b * window_s for b in BURST_STARTS)
         return logs, per_run_gates(logs, gates, ceiling_ok=ceiling_ok, bursts=bursts, window_s=window_s)
