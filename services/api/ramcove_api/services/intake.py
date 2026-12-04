@@ -88,14 +88,15 @@ def preflight(ctx: AppContext, hotkey: str, data: bytes, signature_hex: str) -> 
         profile = ctx.profile(conn)
         sha = sha256_hex(data)
         # The documented flow is `preflight`, then `submit` with the same file, and the first call already
-        # recorded the submission. The same hotkey sending the same bytes again before joining the queue gets
-        # that submission back instead of an exact-duplicate refusal; once it has joined, a resend is a
-        # duplicate as before.
+        # recorded the submission. The same hotkey sending the same bytes again before its submission joined the
+        # queue (checked, on the waiting list, or invited from it) gets that submission back instead of an
+        # exact-duplicate refusal, which would also lock the hotkey (ADR 0019): sending it again is how an
+        # invitation is accepted. Once it has joined the queue, a resend is a duplicate as before.
         pending = conn.execute(
             select(submissions.c.id).where(
                 submissions.c.hotkey == hotkey,
                 submissions.c.artifact_sha256 == sha,
-                submissions.c.state == S.PREFLIGHT_PASSED.value,
+                submissions.c.state.in_((S.PREFLIGHT_PASSED.value, S.WAITLISTED.value, S.INVITED.value)),
                 submissions.c.rule_hash == profile.rule_hash(),
             )
         ).scalar()
@@ -122,7 +123,7 @@ def preflight(ctx: AppContext, hotkey: str, data: bytes, signature_hex: str) -> 
             result.fail("hotkey_mismatch", "manifest hotkey differs from the signed-in hotkey")
         # an excluded hotkey is refused here, in the free checks, before it can take a queue place
         excluded = ctx.setting(conn, "excluded_hotkeys", {}) or {}
-        if ctx.settings.hotkeys_single_use and hotkey_used_by(conn, hotkey):
+        if ctx.settings.hotkeys_single_use and hotkey_used_by(conn, hotkey, other_than=pending):
             result.fail(
                 "hotkey_used",
                 "this hotkey has already submitted, and each hotkey submits once: register a fresh hotkey on "
