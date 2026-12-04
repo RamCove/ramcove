@@ -167,11 +167,12 @@ export default async function DocsPage() {
           title={h100 ? "Evaluated on H100" : "Running live"}
         >
           {h100
-            ? "Every submission is evaluated on the operator's H100 PCIe worker, and the scores on this site come from that GPU. "
+            ? "This site runs on the Bittensor test network. Every submission is evaluated on the operator's real H100 PCIe 80 GB worker, and the scores on this site come from that GPU. "
             : ""}
           Miners register a hotkey on the subnet and sign with their own
           wallet hotkeys. Each evaluation&apos;s test seeds still come from the
-          dev beacon, labelled where they appear.
+          operator&apos;s development randomness beacon rather than the public
+          drand beacon, labelled where they appear.
         </Notice>
       ) : h100 ? (
         <Notice tone="info" title="Evaluated on H100, on the RamCove dev chain">
@@ -387,7 +388,7 @@ curl https://<operator host>:8788/v1/weights/signer`}
             The operator&apos;s evaluation workers run <Mono>ramcove-worker</Mono>{" "}
             on whole H100 GPUs (Profile 1: H100 PCIe).{" "}
             {h100
-              ? "Here each candidate runs in its own container on an internal network with no route out; network mode runs each candidate in a hardware-virtualized VM with no network."
+              ? "Today each candidate runs in its own hardened container on the H100 (an internal network with no route out, a read-only file system, no added privileges); running each candidate in a hardware-virtualized VM with no network is planned before mainnet."
               : "Each candidate runs in a hardware-virtualized VM with no network."}{" "}
             A worker that cannot prove its isolation is never given untrusted
             code (see the{" "}
@@ -396,7 +397,7 @@ curl https://<operator host>:8788/v1/weights/signer`}
             </Link>
             ).{" "}
             {!chain.dev
-              ? "The weight result is published as a proposal for now; validators submit it once weight setting is switched on."
+              ? "Validators set the weights on the Bittensor test network from the operator's signed weight result, with commit-reveal; the operator's server itself never writes to the chain."
               : h100
                 ? "Validators set weights on the dev chain here."
                 : "The demo's workers use the simulated provider, and its validators set weights on the dev chain."}
