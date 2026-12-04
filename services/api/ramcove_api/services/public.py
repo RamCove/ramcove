@@ -330,7 +330,7 @@ def overview(ctx: AppContext) -> dict:
                 "capacity_measured": c.capacity_measured,
                 "bound_gain_ppm": c.bound_gain_ppm,
                 "promoted_at": c.promoted_at,
-                "simulated": True,
+                "simulated": ctx.settings.simulated_chain,
             }
             for c in conn.execute(
                 select(champions)
@@ -722,7 +722,8 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
                 }
                 for p in reps
             ],
-            "simulated": True,
+            # evaluated on simulated workers (the local demo) or on GPU workers
+            "simulated": any(bool(j.simulated) for j in js) if js else ctx.settings.simulated_chain,
         }
         return out
 
@@ -1094,15 +1095,25 @@ def king_slots_view(conn, ctx: AppContext, profile_id: str) -> tuple[list[dict],
 
 
 def _calibration_simulated(conn) -> bool:
-    """Whether the champion's latest fixed score came from a simulated worker (no calibration yet counts as
-    simulated: nothing real has been measured)."""
+    """Whether the champion's fixed score came from a simulated worker. Without a calibration job in this
+    database (a score carried over from an earlier deployment), the score is real when a GPU worker that is not
+    simulated holds it; with neither, nothing real has been measured."""
     row = conn.execute(
         select(jobs.c.simulated)
         .where(jobs.c.stage == "calibration", jobs.c.status == "done")
         .order_by(jobs.c.updated_at.desc())
         .limit(1)
     ).first()
-    return True if row is None else bool(row.simulated)
+    if row is not None:
+        return bool(row.simulated)
+    held_by_real_gpu = conn.execute(
+        select(workers.c.id).where(
+            workers.c.enabled.is_(True),
+            workers.c.calibrated_champion_version.is_not(None),
+            ~workers.c.provider.startswith("simulated"),
+        )
+    ).first()
+    return held_by_real_gpu is None
 
 
 def gpu_workers(conn) -> dict:
@@ -1613,7 +1624,7 @@ def dashboard(ctx: AppContext, limit: int = 80) -> dict:
             "list_counts": list_counts,
             "miners": [m for _, m in leaderboard][:20],
             "miners_total": len(leaderboard),
-            "simulated": True,
+            "simulated": ctx.settings.simulated_chain,
             "generated_at": now(),
         }
 
