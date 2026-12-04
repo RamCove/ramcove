@@ -66,7 +66,9 @@ queue is evaluation capacity (two weeks of booked work) and three rules:
 - **One active submission per lineage name.** There are no rounds and no daily limit: submit again from a new
   hotkey as soon as your last submission has finished.
 
-While the queue is full you wait on the free waiting list and are invited in order when capacity frees. A
+While the queue is full you wait on the free waiting list and are invited in order when capacity frees. To
+accept the invitation, run the same `ramcove-miner submit` command again, with the same folder and hotkey: the
+free checks recognize your waiting submission and it joins the queue (an invitation stays open for 24 hours). A
 submission in the queue is always evaluated, however long it waits, and you may withdraw it at any time
 before promotion. An infrastructure failure on the operator's side ends it as an operator failure; submit it
 again.
