@@ -124,7 +124,7 @@ def seed_base(ctx: AppContext) -> dict:
                 profile_id=profile.profile_id,
                 version=profile.version,
                 rule_hash=profile.rule_hash(),
-                body=profile.model_dump(mode="json", by_alias=True),
+                body=profile.body(),
                 active=True,
             )
         )
