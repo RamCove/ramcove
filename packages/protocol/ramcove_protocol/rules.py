@@ -88,6 +88,24 @@ class ReplacementRule(Frozen):
     )
 
 
+class ReadingRule(Frozen):
+    """How the capacity reading is judged. A profile without this section reads with rule 1.0: single runs on
+    fresh traffic, stepping up from the champion's fixed score until a run fails (``ReplacementRule``).
+
+    Rule 2.0, paired traffic: each question-bank period has ``schedules`` traffic schedules drawn from the bank's
+    secret traffic seed. The champion runs them once at its fixed score; the challenger runs the very same
+    requests ``load_steps`` grid steps faster (two 3% steps: 6.09% more load). The challenger wins only if, on
+    every schedule, its share of requests within the latency limits is at least the champion's, with no more
+    errored, rejected or timed-out requests than the run's limit allows and nothing left unfinished.
+    """
+
+    version: Literal["2.0"] = "2.0"
+    schedules: int = Field(3, ge=1, le=8, description="Paired schedules per question-bank period")
+    load_steps: int = Field(
+        2, ge=1, le=8, description="Extra load for the challenger, in replacement grid steps"
+    )
+
+
 class QualityRule(Frozen):
     """Non-inferiority vs champion AND fixed floors vs a frozen quality reference."""
 
@@ -224,6 +242,10 @@ class ProfileVersion(Frozen):
     deadlines: Deadlines
     deployment: Deployment
     question_bank: QuestionBankRule = Field(default_factory=QuestionBankRule)
+    reading: ReadingRule | None = Field(
+        None,
+        description="How the capacity reading is judged; absent: rule 1.0 (single runs on fresh traffic)",
+    )
     evaluator: EvaluatorPin = Field(
         default_factory=lambda: EvaluatorPin(version="0.1.0", weights_version_key=100)
     )
@@ -245,5 +267,17 @@ class ProfileVersion(Frozen):
             raise ValueError("mainnet profile versions require measured calibration")
         return self
 
+    @property
+    def reading_rule(self) -> str:
+        """The reading rule's version: "1.0" (single runs on fresh traffic) or "2.0" (paired traffic)."""
+        return self.reading.version if self.reading else "1.0"
+
+    def body(self) -> dict:
+        """The profile as published. Without a reading rule the section is left out, so a profile that predates
+        reading rules keeps its exact JSON, and the hash it always had, and older readers still accept it."""
+        return self.model_dump(
+            mode="json", by_alias=True, exclude={"reading"} if self.reading is None else None
+        )
+
     def rule_hash(self) -> str:
-        return record_hash(self.model_dump(mode="json", by_alias=True))
+        return record_hash(self.body())

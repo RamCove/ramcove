@@ -423,7 +423,7 @@ def profile_detail(ctx: AppContext) -> dict:
             select(weight_plans).order_by(weight_plans.c.created_at.desc()).limit(1)
         ).first()
         return {
-            "profile": profile.model_dump(mode="json", by_alias=True),
+            "profile": profile.body(),
             "rule_hash": profile.rule_hash(),
             "champion": {
                 "version": champ.version,
