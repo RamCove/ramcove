@@ -56,9 +56,17 @@ def progress_label(p: dict | None) -> str | None:
         return f"Question quality: {done:,} of {total:,} answered"
     if step == "champion_answers":
         return f"The champion answers this week's bank: {done:,} of {total:,}"
+    runs = p.get("runs")  # set by reading rule 2.0 (paired traffic): run k of the period's schedules
+    if step == "paired_reference":
+        budget = " with the tighter cache budget" if p.get("budget") == "tight" else ""
+        return f"Paired traffic: the champion runs this period's schedule {run} of {runs}{budget} ({rate})"
     if step == "reading":
+        if runs:
+            return f"Paired reading: schedule {run} of {runs} {at} ({rate})"
         return f"Capacity reading {p.get('reading', 1)}: run {run} {at} ({rate})"
     if step == "memory":
+        if runs:
+            return f"Winner check, memory: paired schedule {run} of {runs} with the tighter cache budget ({rate})"
         return f"Winner check, memory: tighter-budget reading {p.get('reading', 1)}, run {run} ({rate})"
     if step == "short_request":
         return f"Winner check: short-request control at {rate}"

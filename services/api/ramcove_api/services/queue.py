@@ -860,12 +860,27 @@ def _store_answers(conn: Connection, job, worker_id: str, result: dict) -> None:
         )
 
 
+def _store_paired(conn: Connection, job, worker_id: str, result: dict) -> None:
+    """Reading rule 2.0: the first evaluation in a question-bank period has the champion run the period's paired
+    schedules; keep those runs with the worker's calibration so later evaluations in the period reuse them."""
+    found = {k: result[f"champion_{k}"] for k in ("paired", "paired_tight") if result.get(f"champion_{k}")}
+    if not found:
+        return
+    w = conn.execute(select(workers).where(workers.c.id == worker_id).with_for_update()).first()
+    if w is None or w.calibrated_champion_version != job.champion_version:
+        return
+    readiness = dict(w.readiness)
+    readiness["calibration"] = {**readiness.get("calibration", {}), **found}
+    conn.execute(update(workers).where(workers.c.id == worker_id).values(readiness=readiness))
+
+
 def _complete_evaluation(
     conn: Connection, ctx: AppContext, job, sub, profile, champ, worker_id: str, result: dict
 ) -> None:
     readings = result.get("readings") or []
     _record_readings(conn, job, readings, result.get("comparison_id"), profile)
     _store_answers(conn, job, worker_id, result)
+    _store_paired(conn, job, worker_id, result)
     _store_report(conn, ctx, job, worker_id, "full", result, _public_full(result))
     first = readings[0] if readings else None
     first_gain = (

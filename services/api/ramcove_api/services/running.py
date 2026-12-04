@@ -133,6 +133,18 @@ def step_index(stage: str, p: dict) -> int:
     return 0
 
 
+def paired_reading_text(profile: ProfileVersion) -> str:
+    """What a capacity reading does under reading rule 2.0, with the profile's own numbers."""
+    rule = profile.reading
+    assert rule is not None
+    more = ((1 + profile.replacement.grid_step_ppm / 1e6) ** rule.load_steps - 1) * 100
+    return (
+        f"Paired traffic: on this period's {rule.schedules} secret schedules the patch serves the champion's own "
+        f"requests {more:.1f}% faster and must keep at least the champion's share within the speed rule on every "
+        "one. The champion's runs are measured once per period."
+    )
+
+
 def _rate(p: dict) -> str:
     return f"{(p.get('rate_milli_rps') or 0) / 1000:.3f} req/s"
 
@@ -171,6 +183,21 @@ def activity(stage: str, p: dict, profile: ProfileVersion) -> tuple[str, dict[st
             "champion_answers": "The champion answers this period's questions",
         }[step]
         return sentence, {"done": done, "total": total}
+    if step == "paired_reference":
+        budget = " with the tighter cache budget" if p.get("budget") == "tight" else ""
+        window = READING_WINDOW_S * (1 + profile.replacement.grid_step_ppm / 1e6) ** (
+            profile.reading.load_steps if profile.reading else 0
+        )
+        return (
+            f"The champion runs this period's paired schedule {run} of {p.get('runs')}{budget} at {rate}",
+            {"seconds": window + RUN_TAIL_S},
+        )
+    if step == "reading" and p.get("runs"):
+        over = p.get("over_champion_ppm") or 0
+        return (
+            f"Paired schedule {run} of {p['runs']} at the champion's score {over / 1e4:+.1f}% ({rate})",
+            {"seconds": SEARCH_RUN_S},
+        )
     if step == "reading":
         over = p.get("over_champion_ppm")
         at = "the champion's score" if not over else f"the champion's score {over / 1e4:+.1f}%"
@@ -284,6 +311,8 @@ def running_view(
     """Everything the dashboard shows for one running job. ``started_at`` is when the worker leased it."""
     p = progress or {}
     plan = PLANS.get(stage) or [{"key": stage, "name": stage.replace("_", " ").capitalize(), "what": ""}]
+    if stage == "full" and profile.reading is not None:
+        plan = [{**plan[0], "what": paired_reading_text(profile)}, *plan[1:]]
     if stage == "calibration":
         screening, offline = _questions(profile)
         notes = {}
