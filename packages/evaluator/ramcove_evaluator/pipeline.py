@@ -640,6 +640,8 @@ def _memory_evidence(
     seed: str,
     champion_calibration: dict,
     on_progress: Reporter | None = None,
+    champion: StackParams | None = None,
+    bank: Bank | None = None,
 ) -> tuple[dict, int]:
     """Winner check. The challenger's reading under a 25% smaller cache budget, set against the champion's
     fixed score at that budget: the gain must still exceed the replacement margin (ADR 0007). A reading that
@@ -651,7 +653,26 @@ def _memory_evidence(
     if tight_base <= 0:
         return {"passed": False, "tight_measured": False, "margin_ppm": delta_ppm}, 0
     readings, runs = [], 0
-    for n in range(2):
+    paired_extra: dict = {}
+    if profile.reading_rule == "2.0" and champion is not None and bank is not None:
+        # rule 2.0: the tighter budget is judged on the same paired schedules as the reading
+        tight, _, record, fresh = _paired_reading(
+            params,
+            champion,
+            tight_base,
+            profile,
+            bank,
+            _cached_reference(champion_calibration, "paired_tight", bank, tight_base, profile),
+            TIGHT_BUDGET_GIB,
+            on_progress,
+            step="memory",
+        )
+        runs += tight.runs + (len(fresh["schedules"]) if fresh else 0)
+        readings.append(
+            Reading("tight", 0, record["challenger_milli_rps"], record["champion_milli_rps"], "").gain_ppm()
+        )
+        paired_extra = {"tight_paired": record["paired"], "champion_paired_tight": fresh}
+    for n in range(0 if paired_extra else 2):
         tight, _ = _reading(
             params,
             tight_base,
@@ -691,6 +712,7 @@ def _memory_evidence(
         "recomputed_prefill_tokens_per_qualified": round(recompute),
         "accounting_ok": accounting_ok,
         "passed": tight_ok and accounting_ok,
+        **paired_extra,
         "limits": "Diagnostic evidence only; it does not prove that the gain was caused by memory. "
         "Validate the diagnostics against known memory and compute-only methods before trusting them.",
     }, RUN_CENTI * (runs + 1)
@@ -857,8 +879,11 @@ def evaluate(
     if winner:
         band_ok, band_reasons = pooled_gates(reading_runs, profile.latency)
         mem, mem_gpu = _memory_evidence(
-            params, cap.capacity_rps, profile, seed, champion_calibration, on_progress
+            params, cap.capacity_rps, profile, seed, champion_calibration, on_progress, champion, bank
         )
+        fresh_tight = mem.pop("champion_paired_tight", None)
+        if fresh_tight:
+            result["champion_paired_tight"] = fresh_tight
         base_ctl = champion_calibration.get("pctl") or {}
         ctl_rate = base_ctl.get("rate_milli_rps", int(base * 2000)) / 1000
         send(on_progress, "short_request", rate_milli_rps=int(ctl_rate * 1000))
