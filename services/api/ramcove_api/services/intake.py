@@ -6,6 +6,7 @@ checks is admitted when capacity is free and waits on the waiting list otherwise
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
 from ramcove_protocol.canonical import record_hash, sha256_hex, signing_payload
@@ -18,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from ..signing import verify_sr25519
 from ..store import audit
 from ..store.db import advisory_lock, new_id, now, retry_on_contention, support_ref, tx
-from ..store.schema import artifacts, jobs, submissions
+from ..store.schema import artifacts, audit_events, jobs, submissions
 from .context import AppContext, ServiceError, load_trusted_fixtures
 
 
@@ -55,6 +56,31 @@ def hotkey_used_by(conn: Connection, hotkey: str, other_than: str | None = None)
     if other_than:
         q = q.where(submissions.c.id != other_than)
     return conn.execute(q.limit(1)).scalar()
+
+
+# Sending code that was already submitted (byte for byte, or the same patch after whitespace normalization)
+# locks the hotkey's submissions for a day (ADR 0019): a duplicate cannot be re-rolled for a fresh measurement.
+# Other refusals (format, paths, signature, licences) leave the hotkey free to fix the mistake and send again.
+DUPLICATE_CODES = frozenset({"exact_duplicate", "cosmetic_duplicate"})
+DUPLICATE_LOCK = timedelta(hours=24)
+
+
+def duplicate_lock_until(conn: Connection, hotkey: str) -> datetime | None:
+    """When this hotkey may send again after a refused duplicate, or None if it is not locked. Read from the
+    audit log, where every refusal by the free checks is recorded with its error codes."""
+    rows = conn.execute(
+        select(audit_events.c.at, audit_events.c.data)
+        .where(
+            audit_events.c.actor == hotkey,
+            audit_events.c.action == "preflight_rejected",
+            audit_events.c.at >= now() - DUPLICATE_LOCK,
+        )
+        .order_by(audit_events.c.at.desc())
+    ).all()
+    for at, data in rows:
+        if DUPLICATE_CODES & set((data or {}).get("errors") or ()):
+            return at + DUPLICATE_LOCK
+    return None
 
 
 def preflight(ctx: AppContext, hotkey: str, data: bytes, signature_hex: str) -> dict[str, Any]:
@@ -101,6 +127,13 @@ def preflight(ctx: AppContext, hotkey: str, data: bytes, signature_hex: str) -> 
                 "hotkey_used",
                 "this hotkey has already submitted, and each hotkey submits once: register a fresh hotkey on "
                 "the subnet for this submission",
+            )
+        locked_until = duplicate_lock_until(conn, hotkey)
+        if locked_until is not None:
+            result.fail(
+                "duplicate_lock",
+                "this hotkey sent a duplicate of earlier code, which locks its submissions for 24 hours: it can "
+                f"send again after {locked_until:%Y-%m-%d %H:%M} UTC",
             )
         if hotkey in (excluded.get("hotkeys") or {}):
             result.fail(
