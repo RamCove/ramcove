@@ -35,37 +35,43 @@ const WORKFLOW: { name: string; cost: string; what: string; why: string }[] = [
     name: "Screening",
     cost: "0.17 GPU-h",
     what: "Isolated build, engine start, 200 bank questions and the memory ceiling. Speed is not judged.",
-    why: "Ten minutes rejects what cannot build, start or answer, before an hour of measurement.",
-  },
-  {
-    name: "Question quality",
-    cost: "0.25 GPU-h",
-    what: "The week's 1,000 bank questions (4,000 before Profile 1.4.0), against the champion's answers to the same questions and a frozen reference.",
-    why: "Serving more requests by answering them worse is not an improvement, and this ends it before any load test.",
+    why: "Ten minutes rejects what cannot build, start or answer, before any capacity is measured.",
   },
   {
     name: "Capacity reading",
-    cost: "~1.08 GPU-h",
-    what: "Eight-minute runs from the champion's fixed score, stepping up 3% after each run that passes the gates.",
-    why: "The champion's score is the score it won with, final, so only the challenger has to be measured now.",
+    cost: "≤0.5 GPU-h",
+    what: "The champion's own traffic, 6.09% faster: the period's three secret schedules, which the champion ran at its fixed score. The challenger must keep at least the champion's share of requests within the limits on each, and stops at the first it does not hold.",
+    why: "The same requests on both sides, so the luck of the schedule does not decide; the champion's score is final, so only the challenger runs now.",
   },
   {
     name: "The rule",
     cost: "no GPU",
-    what: "At or below 5% loses, at or above 9% wins, in between one more reading decides on the average.",
+    what: "Holding all three schedules clears the champion's score: a win counts as +6.09%, above the 5% margin. A loss shows as below +6.1%.",
     why: "A margin wide enough to clear measurement noise, and a near-tie keeps the incumbent.",
   },
   {
-    name: "Winner checks",
-    cost: "3.57 GPU-h, reserve",
-    what: "Cheapest first, stopping at the first failure: context bands, memory evidence at a 25% smaller cache budget, then short requests (5 min), real conversations (10 min) and a 20-minute soak.",
-    why: "Each answers something one eight-minute reading cannot, and they only run for a challenger that clears the champion's score.",
+    name: "Memory check",
+    cost: "~0.6 GPU-h, reserve",
+    what: "First the context bands, from the reading's own runs. Then the same paired schedules at a 25% smaller cache budget, and the accounting of resident conversations.",
+    why: "A gain that disappears when memory is scarce was not a memory gain. The checks run cheapest first and stop at the first failure.",
+  },
+  {
+    name: "Question quality",
+    cost: "0.4 GPU-h",
+    what: "The week's 1,000 bank questions (4,000 before Profile 1.4.0), against the champion's answers to the same questions and a frozen reference.",
+    why: "Serving more requests by answering them worse is not an improvement, so nothing wins without it; a challenger that cannot beat the champion's speed skips it.",
+  },
+  {
+    name: "Final checks",
+    cost: "~0.65 GPU-h, reserve",
+    what: "Short requests (5 min), real conversations (10 min) and a 20-minute soak at 90% of the measured capacity, stopping at the first failure.",
+    why: "Each answers something an eight-minute reading cannot: short requests no worse, real multi-turn answers, no leak or drift.",
   },
   {
     name: "Promotion",
-    cost: "6.51 GPU-h, reserve",
+    cost: "no GPU",
     what: "In admission order. The champion's code is published. It keeps the score it won with: nothing is measured again.",
-    why: "The next challenger is judged against a fresh number measured on the worker that will judge it.",
+    why: "The next challenger is judged at once, against a published number.",
   },
 ];
 
@@ -220,9 +226,10 @@ export default async function DocsPage() {
         </ol>
         <p className="mt-4 text-[13px] leading-relaxed text-muted">
           Submitting is free. Each admission books screening plus one
-          evaluation: 2.41 GPU-hours. A winner&apos;s extra checks (3.57) and
-          the new champion&apos;s fixed score (6.51 per worker) come from the
-          published reserve, not from the booking. The{" "}
+          evaluation: 2.41 GPU-hours. A winner&apos;s extra checks (about
+          1.25) and, once per bank period on each worker, the champion&apos;s
+          paired runs come from the published reserve, not from the booking.
+          The{" "}
           <Link
             href="/dashboard#workflow"
             className="text-accent hover:underline"
@@ -400,7 +407,7 @@ curl https://<operator host>:8788/v1/weights/signer`}
               ? "Validators set the weights on the Bittensor test network from the operator's signed weight result, with commit-reveal; the operator's server itself never writes to the chain."
               : h100
                 ? "Validators set weights on the dev chain here."
-                : "The demo's workers use the simulated provider, and its validators set weights on the dev chain."}
+                : "In simulation mode the workers use the simulated provider, and validators set weights on the dev chain."}
           </p>
         </Card>
 
@@ -515,10 +522,10 @@ curl https://<operator host>:8788/v1/weights/signer`}
           <pre className="overflow-x-auto rounded-[var(--radius-sm)] border border-line bg-surface-2 p-3 font-mono text-[12px] leading-relaxed text-muted">
             {`make setup      # install Python and web dependencies
 make db         # start PostgreSQL and apply migrations
-make seed       # labelled demo dataset
+make seed       # labelled sample dataset
 make dev        # API, controller, two workers and the web app
 make test-all   # unit and database-backed tests
-make reset      # wipe and reseed the demo data`}
+make reset      # wipe and reseed the sample data`}
           </pre>
           <p className="mt-3 text-[13px] leading-relaxed text-muted">
             The repository holds the protocol specification,
