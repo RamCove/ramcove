@@ -35,6 +35,56 @@ CAPACITY_STEP_S = ENGINE_START_S + TYPICAL_SEARCH_RUNS * SEARCH_RUN_S + CONFIRM_
 MIN_LEFT_S = 30.0  # a step that runs past its typical length is still running: never show zero
 
 WINNER_STEPS = ("memory", "short_request", "live_conversations", "soak")
+FINAL_STEPS = ("short_request", "live_conversations", "soak")
+
+
+def check_runs_s(profile: ProfileVersion) -> tuple[float, float, float]:
+    """Typical lengths of the short-request run, the real-conversations run and the soak under this profile."""
+    ctl_w, live_w, soak_w = profile.check_windows_s()
+    return ENGINE_START_S + ctl_w + RUN_TAIL_S, live_w + RUN_TAIL_S, soak_w + RUN_TAIL_S
+
+
+def memory_check_s(profile: ProfileVersion) -> float:
+    """The memory check: an engine start at the tighter budget and the tighter-budget runs."""
+    runs = profile.reading.schedules if profile.reading else 1
+    return ENGINE_START_S + runs * SEARCH_RUN_S
+
+
+def full_plan(profile: ProfileVersion) -> list[dict[str, Any]]:
+    """The full evaluation's steps. With fast checks the cheap checks come first and it stops at a failure."""
+    soak_min = round(profile.check_windows_s()[2] / 60)
+    if not profile.fast_checks:
+        plan = [dict(s) for s in PLANS["full"]]
+        plan[2]["what"] = (
+            "Only for a patch that beats the champion: memory, short requests, real conversations and a "
+            f"{soak_min}-minute soak."
+        )
+        return plan
+    ctl_min, live_min = (round(w / 60) for w in profile.check_windows_s()[:2])
+    return [
+        dict(PLANS["full"][0]),
+        {
+            "key": "memory",
+            "name": "Memory check",
+            "what": "Only for a patch whose reading clears the champion's score (and whose context bands hold): "
+            "the same test with a 25% smaller cache. It stops here if the patch does not gain there too.",
+            "conditional": True,
+        },
+        {
+            "key": "quality",
+            "name": "Question quality",
+            "what": f"It answers this period's {_questions(profile)[1]:,} questions, graded against the champion.",
+            "conditional": True,
+        },
+        {
+            "key": "winner_checks",
+            "name": "Final checks",
+            "what": f"Short requests ({ctl_min} min), real conversations ({live_min} min) and a "
+            f"{soak_min}-minute soak at 90% of its capacity.",
+            "conditional": True,
+        },
+    ]
+
 
 PLANS: dict[str, list[dict[str, Any]]] = {
     "calibration": [
@@ -114,8 +164,9 @@ def _questions(profile: ProfileVersion) -> tuple[int, int]:
     return b.screening_long + b.screening_general, b.offline_long + b.offline_general
 
 
-def step_index(stage: str, p: dict) -> int:
-    """Where in its stage's plan a job is, from the step the worker last reported (0-based)."""
+def step_index(stage: str, p: dict, fast: bool = False) -> int:
+    """Where in its stage's plan a job is, from the step the worker last reported (0-based). ``fast``: the
+    profile's fast checks order (memory, quality, final checks)."""
     step = p.get("step")
     if stage == "calibration":
         keys = [s["key"] for s in PLANS["calibration"]]
@@ -126,6 +177,15 @@ def step_index(stage: str, p: dict) -> int:
         done, total = p.get("done"), p.get("total")
         return 2 if total and done is not None and done >= total else 1
     if stage == "full":
+        if fast:
+            order = {"memory": 1, "paired_reference": 1 if p.get("budget") == "tight" else 0}
+            if step in order:
+                return order[step]
+            if step in ("quality", "champion_answers"):
+                return 2
+            if step in FINAL_STEPS:
+                return 3
+            return 0
         if step in ("quality", "champion_answers"):
             return 1
         if step in WINNER_STEPS:
@@ -210,10 +270,11 @@ def activity(stage: str, p: dict, profile: ProfileVersion) -> tuple[str, dict[st
             f"Memory check: tighter-memory reading, run {run} at {rate}",
             {"seconds": SEARCH_RUN_S},
         )
+    ctl_run_s, live_run_s, _ = check_runs_s(profile)
     if step == "short_request":
-        return f"Short-request check at {rate}", {"seconds": CTL_RUN_S}
+        return f"Short-request check at {rate}", {"seconds": ctl_run_s}
     if step == "live_conversations":
-        return f"Real conversations at {rate}", {"seconds": LIVE_RUN_S}
+        return f"Real conversations at {rate}", {"seconds": live_run_s}
     if step == "soak":
         minutes = p.get("minutes") or round(SOAK_WINDOW_S / 60)
         return f"Soak: {minutes} minutes at {rate}", {"seconds": minutes * 60 + RUN_TAIL_S}
@@ -238,13 +299,16 @@ def remaining_s(
     _, act = activity(stage, p, profile)
     now_left = _left(act, since_event)
     step = p.get("step")
-    i = step_index(stage, p)
-    winner_s = SEARCH_RUN_S + CTL_RUN_S + LIVE_RUN_S + SOAK_RUN_S
+    fast = profile.fast_checks
+    i = step_index(stage, p, fast)
+    ctl_run_s, live_run_s, soak_run_s = check_runs_s(profile)
+    final_s = ctl_run_s + live_run_s + soak_run_s
+    winner_s = SEARCH_RUN_S + final_s
     if stage == "calibration":
         # the typical length of each step in the plan, in order
         # a new champion's answers to the offline questions are reused from its own evaluation
         asked = screening if p.get("answers_reused") else screening + offline
-        lengths = [CAPACITY_STEP_S, CAPACITY_STEP_S, CTL_RUN_S, asked * SECONDS_PER_QUESTION]
+        lengths = [CAPACITY_STEP_S, CAPACITY_STEP_S, ctl_run_s, asked * SECONDS_PER_QUESTION]
         rest = 0.0  # what is left of the current step after the current activity
         if step in ("champion_score", "champion_tight_score"):
             run = p.get("run")
@@ -266,6 +330,21 @@ def remaining_s(
         if i == 1:
             return now_left + SMOKE_S, None
         return now_left, None
+    if stage == "full" and fast:
+        # fast checks: memory, quality, then the final checks, each only if the one before passed; what follows
+        # the current step counts toward "if it wins"
+        quality_s = offline * SECONDS_PER_QUESTION
+        if i == 0:
+            reading_left = SEARCH_RUN_S if step else 2 * SEARCH_RUN_S
+            return now_left + reading_left, memory_check_s(profile) + quality_s + final_s
+        if i == 1:
+            return now_left, quality_s + final_s
+        if i == 2:
+            return now_left, final_s
+        after = {"short_request": live_run_s + soak_run_s, "live_conversations": soak_run_s}.get(
+            step or "", 0.0
+        )
+        return now_left + after, None
     if stage == "full":
         # the reading comes first; the quality pass and the winner checks follow only a reading that clears
         # the rule, so they count toward "if it wins"
@@ -277,9 +356,9 @@ def remaining_s(
         if i == 1:
             return now_left, winner_s
         after = {
-            "memory": SEARCH_RUN_S + CTL_RUN_S + LIVE_RUN_S + SOAK_RUN_S,
-            "short_request": LIVE_RUN_S + SOAK_RUN_S,
-            "live_conversations": SOAK_RUN_S,
+            "memory": SEARCH_RUN_S + final_s,
+            "short_request": live_run_s + soak_run_s,
+            "live_conversations": soak_run_s,
         }.get(step or "", 0.0)
         return now_left + after, None
     if stage == "reproduce":
@@ -311,6 +390,8 @@ def running_view(
     """Everything the dashboard shows for one running job. ``started_at`` is when the worker leased it."""
     p = progress or {}
     plan = PLANS.get(stage) or [{"key": stage, "name": stage.replace("_", " ").capitalize(), "what": ""}]
+    if stage == "full":
+        plan = full_plan(profile)
     if stage == "full" and profile.reading is not None:
         plan = [{**plan[0], "what": paired_reading_text(profile)}, *plan[1:]]
     if stage == "calibration":
@@ -324,7 +405,7 @@ def running_view(
                 f"on this GPU; only the {screening} screening questions are asked."
             )
         plan = [{**s, "what": notes[s["key"]]} if s["key"] in notes else s for s in plan]
-    i = min(step_index(stage, p), len(plan) - 1)
+    i = min(step_index(stage, p, profile.fast_checks), len(plan) - 1)
     event_at = progress_at or started_at
     since_event = max(0.0, (now - event_at).total_seconds())
     sentence, act = activity(stage, p, profile)

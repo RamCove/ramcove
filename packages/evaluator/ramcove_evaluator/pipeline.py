@@ -170,9 +170,25 @@ def reusable_offline(known: dict | None, bank: Bank) -> str | None:
     return known["offline"] if size == (len(bank.offline) + 7) // 8 else None
 
 
+def _packed_for(packed: str | None, count: int) -> bool:
+    """One bit per question, exactly: a packing of ``count`` answers."""
+    try:
+        return bool(packed) and len(base64.b64decode(packed, validate=True)) == (count + 7) // 8
+    except (ValueError, TypeError):
+        return False
+
+
 def _cached_answers(calibration: dict | None, bank: Bank) -> dict | None:
+    """The champion's saved answers for this bank. Same bank id is not enough: a profile version with another
+    number of questions builds another bank under the same id, so the packing must fit this bank's questions."""
     cached = (calibration or {}).get("answers")
-    return cached if cached and cached.get("bank_id") == bank.bank_id else None
+    if not cached or cached.get("bank_id") != bank.bank_id:
+        return None
+    if not _packed_for(cached.get("offline"), len(bank.offline)):
+        return None
+    if "screening" in cached and not _packed_for(cached.get("screening"), len(bank.screening)):
+        return None
+    return cached
 
 
 def screen(
@@ -718,6 +734,53 @@ def _memory_evidence(
     }, RUN_CENTI * (runs + 1)
 
 
+def _quality(
+    result: dict,
+    params: StackParams,
+    champion: StackParams,
+    profile: ProfileVersion,
+    champion_calibration: dict,
+    bank: Bank,
+    on_progress: Reporter | None,
+):
+    """Question quality: the challenger answers this period's questions, graded against the champion's answers
+    to the same questions and the frozen reference. Writes ``quality``, ``candidate_answers`` and (when they had
+    to be asked now) ``champion_answers`` into ``result``; returns the verdict and the GPU time used."""
+    items = bank.offline
+    cand = _outcomes(params, items, bank.answer_seed, on_progress, "quality")
+    cached = _cached_answers(champion_calibration, bank)
+    fresh_answers = None if cached else champion_answers(champion, bank, on_progress)
+    champ = unpack_outcomes((cached or fresh_answers)["offline"], len(items))
+    # the frozen reference's answers ship with the bank: the operator computes them once per period
+    # real engines: the frozen reference is the tuned baseline itself (16-bit cache), so its answers are
+    # the champion v0's; the simulator keeps its own reference model
+    ref = _outcomes(REFERENCE, items, bank.answer_seed) if _sim(params) else champ
+    groups = POSITIONS + ["general"]
+    vs_ch, vs_ref, acc = [], [], {}
+    for g in ["overall"] + groups:
+        idx = [i for i, it in enumerate(items) if g == "overall" or it.group == g]
+        vs_ch.append(PairedQuality(g, tuple(cand[i] for i in idx), tuple(champ[i] for i in idx)))
+        vs_ref.append(PairedQuality(g, tuple(cand[i] for i in idx), tuple(ref[i] for i in idx)))
+        acc[g] = sum(cand[i] for i in idx) * 10_000 // len(idx)
+    qv = quality_verdict(QualityEvidence(vs_ch, vs_ref, acc, params.length_ratio_bp), profile.quality)
+    result["quality"] = {
+        "passed": qv.passed,
+        "reasons": list(qv.reasons),
+        "details": qv.details,
+        "accuracy_bp": acc,
+    }
+    if fresh_answers:
+        result["champion_answers"] = fresh_answers
+    # this submission's own answers, private: if it is crowned, its calibration reuses them
+    result["candidate_answers"] = {"bank_id": bank.bank_id, "offline": pack_outcomes(cand)}
+    return qv, QUALITY_CENTI + (CHAMPION_ANSWERS_CENTI if fresh_answers else 0)
+
+
+def _scaled(centi: int, window_s: float, default_s: float) -> int:
+    """GPU time of a check run whose length the profile shortened."""
+    return max(1, round(centi * window_s / default_s))
+
+
 def evaluate(
     params: StackParams,
     champion: StackParams,
@@ -809,6 +872,22 @@ def evaluate(
         if decision.outcome != "another_reading":
             break
     clears = decision.outcome == "win"
+    if clears and profile.fast_checks:
+        return _fast_checks(
+            result,
+            params,
+            champion,
+            profile,
+            seed,
+            champion_calibration,
+            bank,
+            cap,
+            readings,
+            reading_runs,
+            decision,
+            gpu,
+            on_progress,
+        )
     if not clears:
         result["quality"] = {
             "passed": None,
@@ -817,33 +896,8 @@ def evaluate(
             "accuracy_bp": {},
         }
     else:
-        cand = _outcomes(params, items, bank.answer_seed, on_progress, "quality")
-        cached = _cached_answers(champion_calibration, bank)
-        fresh_answers = None if cached else champion_answers(champion, bank, on_progress)
-        champ = unpack_outcomes((cached or fresh_answers)["offline"], len(items))
-        # the frozen reference's answers ship with the bank: the operator computes them once per period
-        # real engines: the frozen reference is the tuned baseline itself (16-bit cache), so its answers are
-        # the champion v0's; the simulator keeps its own reference model
-        ref = _outcomes(REFERENCE, items, bank.answer_seed) if _sim(params) else champ
-        groups = POSITIONS + ["general"]
-        vs_ch, vs_ref, acc = [], [], {}
-        for g in ["overall"] + groups:
-            idx = [i for i, it in enumerate(items) if g == "overall" or it.group == g]
-            vs_ch.append(PairedQuality(g, tuple(cand[i] for i in idx), tuple(champ[i] for i in idx)))
-            vs_ref.append(PairedQuality(g, tuple(cand[i] for i in idx), tuple(ref[i] for i in idx)))
-            acc[g] = sum(cand[i] for i in idx) * 10_000 // len(idx)
-        qv = quality_verdict(QualityEvidence(vs_ch, vs_ref, acc, params.length_ratio_bp), profile.quality)
-        gpu += QUALITY_CENTI + (CHAMPION_ANSWERS_CENTI if fresh_answers else 0)
-        result["quality"] = {
-            "passed": qv.passed,
-            "reasons": list(qv.reasons),
-            "details": qv.details,
-            "accuracy_bp": acc,
-        }
-        if fresh_answers:
-            result["champion_answers"] = fresh_answers
-        # this submission's own answers, private: if it is crowned, its calibration reuses them
-        result["candidate_answers"] = {"bank_id": bank.bank_id, "offline": pack_outcomes(cand)}
+        qv, q_gpu = _quality(result, params, champion, profile, champion_calibration, bank, on_progress)
+        gpu += q_gpu
         if not qv.passed:
             gates = GateSet(
                 offline_quality=False,
@@ -887,18 +941,17 @@ def evaluate(
         base_ctl = champion_calibration.get("pctl") or {}
         ctl_rate = base_ctl.get("rate_milli_rps", int(base * 2000)) / 1000
         send(on_progress, "short_request", rate_milli_rps=int(ctl_rate * 1000))
-        _, ctl = _run(params, seed + ":pctl", ctl_rate, profile.latency, ctl=True, window_s=CTL_WINDOW_S)
+        ctl_w, live_w, soak_w = profile.check_windows_s()
+        _, ctl = _run(params, seed + ":pctl", ctl_rate, profile.latency, ctl=True, window_s=ctl_w)
         ctl_ok = ctl.attainment_bp >= base_ctl.get("attainment_bp", 0) - 200 and (
             ctl.errored_or_rejected <= base_ctl.get("errored_or_rejected", 0) + 2
         )
         live_rate = max(0.1, cap.capacity_rps * profile.plive_rate_bp / 10_000)
         send(on_progress, "live_conversations", rate_milli_rps=int(live_rate * 1000))
-        _, live = _run(
-            params, seed + ":plive", live_rate, profile.latency, live=True, window_s=CONFIRM_WINDOW_S
-        )
-        send(on_progress, "soak", rate_milli_rps=int(cap.capacity_rps * 900), minutes=int(SOAK_WINDOW_S / 60))
+        _, live = _run(params, seed + ":plive", live_rate, profile.latency, live=True, window_s=live_w)
+        send(on_progress, "soak", rate_milli_rps=int(cap.capacity_rps * 900), minutes=int(soak_w / 60))
         soak_logs, soak = _run(
-            params, seed + ":soak", cap.capacity_rps * 0.9, profile.latency, window_s=SOAK_WINDOW_S
+            params, seed + ":soak", cap.capacity_rps * 0.9, profile.latency, window_s=soak_w
         )
         # the soak is what makes the accuracy sample large enough to bound: an 8-minute run is not
         acc_ok, acc_reasons, acc_detail = accuracy_gate(
@@ -984,13 +1037,185 @@ def evaluate(
     return result
 
 
+FAST_ORDER = (
+    "band_attainment",
+    "memory_evidence",
+    "offline_quality",
+    "short_request_control",
+    "live_conversation_check",
+    "soak",
+)
+
+
+def _fast_checks(
+    result: dict,
+    params: StackParams,
+    champion: StackParams,
+    profile: ProfileVersion,
+    seed: str,
+    champion_calibration: dict,
+    bank: Bank,
+    cap,
+    readings: list,
+    reading_runs: list,
+    decision,
+    gpu: int,
+    on_progress: Reporter | None,
+) -> dict:
+    """Checks rule 1.0: a challenger whose reading clears runs the cheap checks first and stops at the first it
+    fails. Order: the context bands (from the reading's own runs, no GPU time), the memory evidence, question
+    quality, short requests, real conversations, the soak. A winner still passes every check."""
+    ctl_w, live_w, soak_w = profile.check_windows_s()
+    base = champion_calibration["capacity_milli_rps"] / 1000
+    checks: dict = {}
+    extra: dict = {}
+
+    def finish(winner: bool) -> dict:
+        gates = GateSet(
+            offline_quality=checks.get("offline_quality"),
+            capacity_reading=True,
+            band_attainment=checks.get("band_attainment"),
+            accuracy_under_load=checks.get("accuracy_under_load"),
+            memory_evidence=checks.get("memory_evidence"),
+            short_request_control=checks.get("short_request_control"),
+            live_conversation_check=checks.get("live_conversation_check"),
+            soak=checks.get("soak"),
+            resource_ceilings=not params.exceeds_memory_ceiling,
+        )
+        winner = winner and not gates.failed()
+        result.setdefault(
+            "quality",
+            {
+                "passed": None,
+                "reasons": ["not measured: an earlier winner check failed, so it could no longer win"],
+                "details": {},
+                "accuracy_bp": {},
+            },
+        )
+        result.update(extra)
+        result.update(
+            {
+                "readings": readings,
+                "decision": {
+                    "outcome": decision.outcome,
+                    "gain_ppm": decision.gain_ppm,
+                    "readings": decision.readings,
+                    "reasons": list(decision.reasons),
+                },
+                "gain_ppm": decision.gain_ppm,
+                "gates": asdict(gates),
+                "failed_gates": gates.failed(),
+                "winner": winner,
+                "gpu_centi": gpu,
+                "summary": _summary(decision, gates, extra, winner),
+            }
+        )
+        return result
+
+    band_ok, band_reasons = pooled_gates(reading_runs, profile.latency)
+    checks["band_attainment"] = band_ok
+    extra["band_attainment_reasons"] = band_reasons
+    if not band_ok:
+        return finish(False)
+
+    mem, mem_gpu = _memory_evidence(
+        params, cap.capacity_rps, profile, seed, champion_calibration, on_progress, champion, bank
+    )
+    gpu += mem_gpu
+    fresh_tight = mem.pop("champion_paired_tight", None)
+    if fresh_tight:
+        result["champion_paired_tight"] = fresh_tight
+    extra["memory_evidence"] = mem
+    checks["memory_evidence"] = mem["passed"]
+    if not mem["passed"]:
+        return finish(False)
+
+    qv, q_gpu = _quality(result, params, champion, profile, champion_calibration, bank, on_progress)
+    gpu += q_gpu
+    checks["offline_quality"] = qv.passed
+    if not qv.passed:
+        return finish(False)
+
+    base_ctl = champion_calibration.get("pctl") or {}
+    ctl_rate = base_ctl.get("rate_milli_rps", int(base * 2000)) / 1000
+    send(on_progress, "short_request", rate_milli_rps=int(ctl_rate * 1000), minutes=round(ctl_w / 60))
+    _, ctl = _run(params, seed + ":pctl", ctl_rate, profile.latency, ctl=True, window_s=ctl_w)
+    gpu += _scaled(CTL_CENTI, ctl_w, CTL_WINDOW_S)
+    ctl_ok = ctl.attainment_bp >= base_ctl.get("attainment_bp", 0) - 200 and (
+        ctl.errored_or_rejected <= base_ctl.get("errored_or_rejected", 0) + 2
+    )
+    extra["p_ctl"] = {
+        "passed": ctl_ok,
+        "attainment_bp": ctl.attainment_bp,
+        "champion_attainment_bp": base_ctl.get("attainment_bp"),
+        "rate_milli_rps": int(ctl_rate * 1000),
+        "rule": "one run: not more than 2 points below the champion's calibrated short-request result",
+    }
+    checks["short_request_control"] = ctl_ok
+    if not ctl_ok:
+        return finish(False)
+
+    live_rate = max(0.1, cap.capacity_rps * profile.plive_rate_bp / 10_000)
+    send(on_progress, "live_conversations", rate_milli_rps=int(live_rate * 1000), minutes=round(live_w / 60))
+    _, live = _run(params, seed + ":plive", live_rate, profile.latency, live=True, window_s=live_w)
+    gpu += _scaled(LIVE_CENTI, live_w, CONFIRM_WINDOW_S)
+    extra["p_live"] = {
+        "passed": live.passed,
+        "offered": live.offered,
+        "qualified": live.qualified,
+        "conversations_per_s_milli": int(live_rate / 2.57 * 1000),
+        "reasons": list(live.reasons),
+    }
+    checks["live_conversation_check"] = live.passed
+    if not live.passed:
+        return finish(False)
+
+    send(on_progress, "soak", rate_milli_rps=int(cap.capacity_rps * 900), minutes=int(soak_w / 60))
+    soak_logs, soak = _run(params, seed + ":soak", cap.capacity_rps * 0.9, profile.latency, window_s=soak_w)
+    gpu += _scaled(SOAK_CENTI, soak_w, SOAK_WINDOW_S)
+    acc_ok, acc_reasons, acc_detail = accuracy_gate(
+        [*reading_runs, soak_logs], profile.quality, champion_calibration.get("under_load")
+    )
+    extra["soak"] = {"passed": soak.passed, "reasons": list(soak.reasons), "load_share_bp": 9000}
+    extra["accuracy_under_load"] = {**acc_detail, "passed": acc_ok, "reasons": acc_reasons}
+    checks["soak"] = soak.passed
+    checks["accuracy_under_load"] = acc_ok
+    if soak.passed and acc_ok:
+        load_correct, load_offered = accuracy_under_load([*reading_runs, soak_logs])
+        extra["as_champion"] = {
+            "tight_capacity_milli_rps": mem["tight_capacity_milli_rps"]["challenger"]
+            if mem.get("tight_measured")
+            else 0,
+            "pctl": {
+                "rate_milli_rps": int(ctl_rate * 1000),
+                "attainment_bp": ctl.attainment_bp,
+                "errored_or_rejected": ctl.errored_or_rejected,
+            },
+            "under_load": {"correct": load_correct, "offered": load_offered},
+            **(
+                {}
+                if _sim(params)
+                else {"kv_tokens": params.kv_tokens, "peak_gpu_mib": getattr(params, "peak_seen_mib", None)}
+            ),
+        }
+    return finish(soak.passed and acc_ok)
+
+
 def _summary(decision, gates: GateSet, extra: dict, winner: bool) -> str:
     gain = f"{decision.gain_ppm / 1e4:.1f}%" if decision.gain_ppm is not None else "n/a"
     if winner:
         return f"Winner: {gain} over the champion's score, and every winner check passed."
     if decision.outcome != "win":
         return "Not a winner: " + "; ".join(decision.reasons)
-    return f"Cleared the margin ({gain}) but a winner check failed: " + _why(gates, extra)
+    text = f"Cleared the margin ({gain}) but a winner check failed: " + _why(gates, extra)
+    skipped = [k for k in FAST_ORDER if getattr(gates, k) is None]
+    if skipped and gates.failed():
+        text += (
+            " (it could no longer win, so these checks were skipped: "
+            + ", ".join(k.replace("_", " ") for k in skipped)
+            + ")"
+        )
+    return text
 
 
 def _why(gates: GateSet, extra: dict) -> str:
