@@ -84,7 +84,10 @@ type Overview = {
 };
 
 type Profile = {
-  profile: { replacement: { delta_ppm: number; clear_win_ppm: number } };
+  profile: {
+    replacement: { delta_ppm: number; clear_win_ppm: number; grid_step_ppm: number };
+    reading?: { version: string; schedules: number; load_steps: number } | null;
+  };
 };
 
 const CONTAINER = "mx-auto w-full max-w-[1200px] px-5 sm:px-8";
@@ -107,6 +110,12 @@ export default async function HomePage() {
   const clearWin = profile
     ? `${profile.profile.replacement.clear_win_ppm / 10_000}%`
     : "9%";
+  // reading rule 2.0: the champion's own traffic, faster, on every schedule of the period
+  const reading = profile?.profile.reading;
+  const ruleBody =
+    profile && reading && reading.version === "2.0"
+      ? `A challenger must beat the champion's fixed score by more than ${margin}: it plays the champion's own traffic ${(((1 + profile.profile.replacement.grid_step_ppm / 1e6) ** reading.load_steps - 1) * 100).toFixed(2)}% faster and must keep at least the champion's share of requests within the limits on all ${reading.schedules} of the period's schedules.`
+      : `A challenger must beat the champion's fixed score by more than ${margin}. A result between ${margin} and ${clearWin} gets one more reading, and the average of the two must clear the margin.`;
 
   return (
     <div className="full-bleed">
@@ -128,7 +137,7 @@ export default async function HomePage() {
 
       <Idea />
       <HowItWorks margin={margin} />
-      <Principles margin={margin} clearWin={clearWin} />
+      <Principles margin={margin} ruleBody={ruleBody} />
       <LiveBoard data={data} />
       <Audiences />
       <Closing />
@@ -579,10 +588,10 @@ function HowItWorks({ margin }: { margin: string }) {
 
 function Principles({
   margin,
-  clearWin,
+  ruleBody,
 }: {
   margin: string;
-  clearWin: string;
+  ruleBody: string;
 }) {
   const items: { title: string; body: string; detail: string }[] = [
     {
@@ -592,7 +601,7 @@ function Principles({
     },
     {
       title: "Paid only when the gain is real",
-      body: `A challenger must beat the champion's fixed score by more than ${margin}. A result between ${margin} and ${clearWin} gets one more reading, and the average of the two must clear the margin.`,
+      body: ruleBody,
       detail: `gain > ${margin}`,
     },
     {
