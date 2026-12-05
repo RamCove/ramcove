@@ -123,12 +123,12 @@ another evaluation group repeat the reading once before promotion; it is off by 
 ### 2.8 The operator's question bank
 
 The operator platform builds one secret bank per profile every 7 days (from 2026-09-21 00:00 UTC): 200
-screening questions, 4,000 quality questions and the traffic scripts of the capacity readings. Each week's
+screening questions, the profile's quality questions (4,000; 1,000 from Profile 1.4.0) and the traffic scripts of the capacity readings. Each week's
 seed is an HMAC of the operator's secret with the profile and the week number. The bank's fingerprint is
 recorded in the public audit log a day before the week starts; jobs in the week receive the week's seed,
 never the secret; the seed is published when the week ends, so anyone can rebuild the bank and check the
 fingerprint. The champion answers each bank once per worker, and every evaluation in the week compares the
-challenger's answers with those. A newly crowned champion already answered the week's 4,000 quality
+challenger's answers with those. A newly crowned champion already answered the week's quality
 questions in its own evaluation (the same artifact, questions and answer seed, under the same profile): its
 calibration reuses those answers, kept privately with that evaluation, and asks only the 200 screening
 questions. After a bank rotation the questions differ, so it answers the new bank in full. Each reading's traffic mixes the bank's scripts with its own beacon seed.
