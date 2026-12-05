@@ -195,3 +195,12 @@ def test_the_dashboard_follows_the_fast_order():
     assert if_winner == ctl + live + soak and soak == 1200 + running.RUN_TAIL_S
     # the old order keeps its 60-minute soak in the text
     assert "60-minute soak" in running.full_plan(profile("1.3.0"))[2]["what"]
+
+
+def test_profile_1_4_1_changes_only_the_isolation_wording():
+    """1.4.1 is 1.4.0 with the isolation described in plain terms: same rules, its own hash."""
+    a, b = P14.body(), profile("1.4.1").body()
+    assert {k for k in a if a[k] != b[k]} == {"version", "hardware"}
+    assert {k for k in a["hardware"] if a["hardware"][k] != b["hardware"][k]} == {"isolation"}
+    assert b["hardware"]["isolation"].startswith("isolated:") and "VM" not in b["hardware"]["isolation"]
+    assert profile("1.4.1").rule_hash() != P14.rule_hash()
