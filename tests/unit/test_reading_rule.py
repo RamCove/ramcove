@@ -23,7 +23,9 @@ def test_a_profile_without_a_reading_section_is_rule_1_with_its_old_hash_and_jso
     assert p.reading is None and p.reading_rule == "1.0"
     assert "reading" not in p.body()
     # the hash is the one computed before reading rules existed: over the published body, nothing added
-    assert p.rule_hash() == record_hash(p.model_dump(mode="json", by_alias=True, exclude={"reading", "checks"}))
+    assert p.rule_hash() == record_hash(
+        p.model_dump(mode="json", by_alias=True, exclude={"reading", "checks"})
+    )
     assert p.rule_hash().startswith("f833431dbc7b")  # the hash Profile 1.2.0 was published with
     assert ProfileVersion.model_validate(p.body()) == p
 
