@@ -57,6 +57,7 @@ type ProfileDetail = {
       grid_step_ppm: number;
       calibrated: boolean;
     };
+    reading?: { version: string; schedules: number; load_steps: number } | null;
     quality: {
       reference_id: string;
       vs_champion_margin_bp: number;
@@ -133,6 +134,11 @@ export default async function CompetitionPage() {
     return <Empty title="Profile unavailable">Start the API and reload.</Empty>;
   const p = data.profile;
   const r = p.replacement;
+  // reading rule 2.0: the champion's own traffic, load_steps grid steps faster, on every schedule of the period
+  const paired = p.reading && p.reading.version === "2.0" ? p.reading : null;
+  const fasterPpm = paired
+    ? Math.round(((1 + r.grid_step_ppm / 1e6) ** paired.load_steps - 1) * 1e6)
+    : 0;
   const onH100 =
     data.champion.capacity_measured && data.champion.capacity_simulated === false;
   return (
@@ -246,28 +252,65 @@ export default async function CompetitionPage() {
           title="How a challenger replaces the champion"
           subtitle="One rule, published in advance and frozen with the profile version."
         >
-          <div className="rounded-[var(--radius-sm)] border border-line bg-surface-2 px-4 py-3 font-mono text-[12px] leading-relaxed text-muted">
-            G = capacity(challenger) / fixed score(champion) − 1<br />G ≤ δ: the
-            champion stays · G ≥ {gain(r.clear_win_ppm, 0)}: the challenger wins
-            <br />
-            in between: one more reading; the average of the two must exceed δ
-            <br />
-            and a winner must pass every quality gate and winner check
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-5 sm:grid-cols-4">
-            <Stat label="Margin δ" value={gain(r.delta_ppm, 0)} />
-            <Stat
-              label="Clear win"
-              value={gain(r.clear_win_ppm, 0)}
-              hint="no second reading"
-            />
-            <Stat label="Readings" value="1–2" hint="per evaluation" />
-            <Stat
-              label="Rate grid"
-              value={`${gain(r.grid_step_ppm, 0)}`}
-              hint="step between rates"
-            />
-          </div>
+          {paired ? (
+            <>
+              <div className="rounded-[var(--radius-sm)] border border-line bg-surface-2 px-4 py-3 font-mono text-[12px] leading-relaxed text-muted">
+                the champion runs the period&apos;s {paired.schedules} secret
+                schedules once at its fixed score S<br />
+                the challenger plays the same requests at S ×{" "}
+                {(1 + fasterPpm / 1e6).toFixed(4)}: {gain(fasterPpm, 2)} load
+                <br />
+                it holds a schedule if its share within the limits ≥ the
+                champion&apos;s; it stops at the first it does not hold
+                <br />
+                all {paired.schedules} held: a win, G = {gain(fasterPpm, 2)}{" "}
+                &gt; δ; a winner must pass every quality gate and winner check
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-5 sm:grid-cols-4">
+                <Stat label="Margin δ" value={gain(r.delta_ppm, 0)} />
+                <Stat
+                  label="Load"
+                  value={gain(fasterPpm, 2)}
+                  hint="the champion's own traffic"
+                />
+                <Stat
+                  label="Schedules"
+                  value={`${paired.schedules}`}
+                  hint="per period, all must hold"
+                />
+                <Stat
+                  label="Rate grid"
+                  value={`${gain(r.grid_step_ppm, 0)}`}
+                  hint="step between rates"
+                />
+              </div>
+            </>
+          ) : (
+            <>
+            <div className="rounded-[var(--radius-sm)] border border-line bg-surface-2 px-4 py-3 font-mono text-[12px] leading-relaxed text-muted">
+              G = capacity(challenger) / fixed score(champion) − 1<br />G ≤ δ: the
+              champion stays · G ≥ {gain(r.clear_win_ppm, 0)}: the challenger wins
+              <br />
+              in between: one more reading; the average of the two must exceed δ
+              <br />
+              and a winner must pass every quality gate and winner check
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-5 sm:grid-cols-4">
+              <Stat label="Margin δ" value={gain(r.delta_ppm, 0)} />
+              <Stat
+                label="Clear win"
+                value={gain(r.clear_win_ppm, 0)}
+                hint="no second reading"
+              />
+              <Stat label="Readings" value="1–2" hint="per evaluation" />
+              <Stat
+                label="Rate grid"
+                value={`${gain(r.grid_step_ppm, 0)}`}
+                hint="step between rates"
+              />
+            </div>
+            </>
+          )}
           <p className="mt-4 text-[13px] leading-relaxed text-muted">
             Ties keep the incumbent. A champion&apos;s score is the score it
             won with: published when it is crowned and never measured again
@@ -275,9 +318,14 @@ export default async function CompetitionPage() {
             submission is crowned while a measured winner waits, the winner is
             set against the new champion by arithmetic, (1 + G) / (1 + G
             <sub>new</sub>) − 1: nothing is measured again.{" "}
+            {paired
+              ? `On paired traffic every win counts as ${gain(fasterPpm, 2)}, so such a winner is set to +0.0% and is not promoted. `
+              : ""}
             {r.calibrated
               ? ""
-              : "The margin, clear-win line and rate grid are uncalibrated until a noise study is published."}
+              : paired
+                ? "The margin, load step and rate grid are uncalibrated until a noise study is published."
+                : "The margin, clear-win line and rate grid are uncalibrated until a noise study is published."}
           </p>
         </Card>
 
