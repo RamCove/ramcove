@@ -40,14 +40,8 @@ const WORKFLOW: { name: string; cost: string; what: string; why: string }[] = [
   {
     name: "Capacity reading",
     cost: "≤0.5 GPU-h",
-    what: "The champion's own traffic, 6.09% faster: the period's three secret schedules, which the champion ran at its fixed score. The challenger must keep at least the champion's share of requests within the limits on each, and stops at the first it does not hold.",
-    why: "The same requests on both sides, so the luck of the schedule does not decide; the champion's score is final, so only the challenger runs now.",
-  },
-  {
-    name: "The rule",
-    cost: "no GPU",
-    what: "Holding all three schedules clears the champion's score: a win counts as +6.09%, above the 5% margin. A loss shows as below +6.1%.",
-    why: "A margin wide enough to clear measurement noise, and a near-tie keeps the incumbent.",
+    what: "The champion's own traffic, 6.09% faster: the period's three secret schedules, which the champion ran at its fixed score. The challenger must keep at least the champion's share of requests within the limits on each and stops at the first it does not hold. Holding all three is a win, counted as +6.09%, above the 5% margin.",
+    why: "The same requests on both sides, so the luck of the schedule does not decide, and a near-tie keeps the incumbent.",
   },
   {
     name: "Memory check",
