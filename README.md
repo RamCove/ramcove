@@ -20,10 +20,8 @@ chosen by configuration:
 
 - **Network mode** (`RAMCOVE_ENV=testnet`, then mainnet), which https://ramcove.com runs today on the Bittensor
   test network: submissions are evaluated on a real H100 PCIe 80 GB worker, and validators set weights on the
-  chain from the operator's signed weight result (the operator's own server never writes to the chain). Today each
-  candidate runs in a hardened container on the GPU (an internal network with no route out, a read-only file
-  system, no added privileges); the worker's VFIO provider, which runs each candidate in a hardware VM with no
-  network, is the target before mainnet.
+  chain from the operator's signed weight result (the operator's own server never writes to the chain). Each
+  candidate runs isolated on the GPU: no network route out, a read-only file system and no added privileges.
 - **Simulation mode** (`RAMCOVE_ENV=demo`), for local development: a deterministic dev chain, a simulated beacon
   and simulated GPU workers, so the whole competition can be run end to end on one machine. Every number that
   comes from the simulation is labelled as such.

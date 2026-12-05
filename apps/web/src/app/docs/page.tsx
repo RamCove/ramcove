@@ -389,8 +389,8 @@ curl https://<operator host>:8788/v1/weights/signer`}
             The operator&apos;s evaluation workers run <Mono>ramcove-worker</Mono>{" "}
             on whole H100 GPUs (Profile 1: H100 PCIe).{" "}
             {h100
-              ? "Today each candidate runs in its own hardened container on the H100 (an internal network with no route out, a read-only file system, no added privileges); running each candidate in a hardware-virtualized VM with no network is planned before mainnet."
-              : "Each candidate runs in a hardware-virtualized VM with no network."}{" "}
+              ? "Each candidate runs isolated on the H100: no network route out, a read-only file system and no added privileges."
+              : "Each candidate runs isolated, with no network."}{" "}
             A worker that cannot prove its isolation is never given untrusted
             code (see the{" "}
             <Link href="/status" className="text-accent hover:underline">
