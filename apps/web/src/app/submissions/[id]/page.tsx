@@ -55,6 +55,8 @@ type View = {
   margin_ppm: number;
   grid_step_ppm?: number;
   clear_win_ppm: number;
+  paired_schedules?: number | null;
+  paired_load_ppm?: number | null;
   outcome: { code: string | null; summary: string | null };
   method: string | null;
   mechanism: string | null;
@@ -315,7 +317,11 @@ export default async function SubmissionPage({
           {measured.length > 0 && (
             <Card
               title="Capacity readings"
-              subtitle={`Against the champion's fixed score. One reading decides, unless it lands between ${gain(v.margin_ppm, 0)} and ${gain(v.clear_win_ppm, 0)}: then a second reading does.`}
+              subtitle={
+                v.paired_schedules && v.paired_load_ppm
+                  ? `On the champion's own traffic, ${gain(v.paired_load_ppm, 2)} load: it must keep at least the champion's share of requests within the limits on all ${v.paired_schedules} of the period's schedules, and stops at the first it does not hold.`
+                  : `Against the champion's fixed score. One reading decides, unless it lands between ${gain(v.margin_ppm, 0)} and ${gain(v.clear_win_ppm, 0)}: then a second reading does.`
+              }
             >
               <Table
                 head={[

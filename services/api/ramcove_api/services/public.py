@@ -602,6 +602,7 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
                 ).all()
             ]
         shown = shown_state(r, rolled_back_versions(conn))
+        paired = profile.reading is not None and profile.reading.version == "2.0"
         out = {
             "submission_id": r.id,
             "state": shown["state"],
@@ -627,6 +628,13 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
             "margin_ppm": profile.replacement.delta_ppm,
             "grid_step_ppm": profile.replacement.grid_step_ppm,
             "clear_win_ppm": profile.replacement.clear_win_ppm,
+            # reading rule 2.0 (paired traffic): how many schedules, and how much faster than the champion's score
+            "paired_schedules": profile.reading.schedules if paired else None,
+            "paired_load_ppm": round(
+                ((1 + profile.replacement.grid_step_ppm / 1e6) ** profile.reading.load_steps - 1) * 1e6
+            )
+            if paired
+            else None,
             "outcome": shown["outcome"],
             # what a miner changed is the miner's until it wins: the description is shown to its author and,
             # once it is a champion (whose code is published), to everyone
