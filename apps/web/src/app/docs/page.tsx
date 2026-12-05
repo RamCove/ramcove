@@ -39,8 +39,8 @@ const WORKFLOW: { name: string; cost: string; what: string; why: string }[] = [
   },
   {
     name: "Question quality",
-    cost: "1.00 GPU-h",
-    what: "All 4,000 bank questions, against the champion's answers to the same questions and a frozen reference.",
+    cost: "0.25 GPU-h",
+    what: "The week's 1,000 bank questions (4,000 before Profile 1.4.0), against the champion's answers to the same questions and a frozen reference.",
     why: "Serving more requests by answering them worse is not an improvement, and this ends it before any load test.",
   },
   {
@@ -58,8 +58,8 @@ const WORKFLOW: { name: string; cost: string; what: string; why: string }[] = [
   {
     name: "Winner checks",
     cost: "3.57 GPU-h, reserve",
-    what: "Context bands, memory evidence at a 25% smaller cache budget, short requests, real conversations, an hour-long soak.",
-    why: "Each answers something one eight-minute reading cannot, and they only run for a winner.",
+    what: "Cheapest first, stopping at the first failure: context bands, memory evidence at a 25% smaller cache budget, then short requests (5 min), real conversations (10 min) and a 20-minute soak.",
+    why: "Each answers something one eight-minute reading cannot, and they only run for a challenger that clears the champion's score.",
   },
   {
     name: "Promotion",

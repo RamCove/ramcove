@@ -49,7 +49,7 @@ answer two questions at once: *is this change real?* and *is this measurement tr
   same conditions.
 - **Speed first, quality before any win.** A stack that serves more requests by answering them worse is not an
   improvement, so nothing wins without passing quality. But the quality pass is the longest step (4,000
-  long-context questions, well over an hour), and a challenger whose reading does not clear the champion's
+  long-context questions, well over an hour; 1,000 and about 23 minutes from Profile 1.4.0), and a challenger whose reading does not clear the champion's
   score cannot win whatever its answers are. So the reading comes first, and the quality pass runs only for a
   challenger that clears the rule (ADR 0018). Screening's 200 questions still stop a broken stack before
   any capacity time is spent.
@@ -90,6 +90,8 @@ wide, because 200 items cannot separate a small difference.
 ### 4. Question quality — 4,000 questions, 1.00 GPU-h, only after a reading that clears the rule
 
 The challenger answers the whole bank for this period: **3,200 long-context and 800 general** questions.
+From Profile 1.4.0 the bank asks **800 long-context (200 per band) and 200 general** questions, about 23
+minutes on the H100 PCIe instead of 90 (ADR 0021).
 The long-context items are spread evenly over the four context bands — 800 each — because the rule bounds
 accuracy per band, and the widest contexts would otherwise carry too few items to bound anything.
 Its answers are compared, question by question, with the champion's answers to the *same* questions
@@ -181,6 +183,12 @@ Only a winning reading gets here. Each check answers a question the reading alon
   show up; a reading is only eight minutes long and cannot see them.
 
 Failing any of them means the submission is not promoted.
+
+**Fast checks (Profile 1.4.0, ADR 0021).** The checks run cheapest first and stop at the first one that
+fails: the context bands (from the reading's own runs, no GPU time), the memory evidence, question quality,
+then short requests for **5 minutes**, real conversations for **10 minutes** and a **20-minute soak**, at the
+same rates as above. Who wins does not change: a winner still passes every check, and a challenger that fails
+one skips the rest. Earlier profile versions keep the order and lengths above.
 
 ### 8. Promotion
 
