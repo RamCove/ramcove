@@ -15,7 +15,9 @@ const config: NextConfig = {
       { source: "/validator", destination: "/docs#validators", permanent: false },
       { source: "/review", destination: "/dashboard", permanent: false },
       { source: "/operator", destination: "/status", permanent: false },
-      { source: "/docs/whitepaper", destination: "/whitepaper/RamCove_Whitepaper_v0.2.pdf", permanent: false },
+      { source: "/docs/whitepaper", destination: "/whitepaper/RamCove_Whitepaper_v0.3.pdf", permanent: false },
+      // links to the earlier file name open the current paper
+      { source: "/whitepaper/RamCove_Whitepaper_v0.2.pdf", destination: "/whitepaper/RamCove_Whitepaper_v0.3.pdf", permanent: false },
     ];
   },
   async headers() {
