@@ -968,6 +968,47 @@ def workflow(profile) -> list[dict]:
     rep = profile.replacement
     env = profile.envelope
     step_pct = rep.grid_step_ppm / 1e4
+    paired = profile.reading is not None and profile.reading.version == "2.0"
+    faster_pct = ((1 + rep.grid_step_ppm / 1e6) ** profile.reading.load_steps - 1) * 100 if paired else 0.0
+    ctl_s, live_s, soak_s = profile.check_windows_s()
+    if paired:
+        reading_what = (
+            f"The champion's own traffic, {faster_pct:.2f}% faster: the {profile.reading.schedules} secret schedules "
+            "of this bank period, which the champion ran at its fixed score. On each one the challenger must keep "
+            "at least the champion's share of requests within the limits; it stops at the first schedule it does "
+            "not hold."
+        )
+        rule_what = (
+            f"Holding all {profile.reading.schedules} schedules clears the champion's score: a win counts as a gain "
+            f"of exactly {faster_pct:.2f}%, above the {rep.delta_ppm / 1e4:.0f}% margin. A loss is shown as below "
+            f"+{faster_pct:.1f}%."
+        )
+    else:
+        reading_what = (
+            f"Eight-minute runs, starting at the champion's fixed score and stepping up {step_pct:.0f}% "
+            "after every run that passes the gates. The reading is the last rate that passed; it stops "
+            "at the first run that fails."
+        )
+        rule_what = (
+            f"A reading at or below {rep.delta_ppm / 1e4:.0f}% loses. One at or above "
+            f"{rep.clear_win_ppm / 1e4:.0f}% wins. In between, one more reading is taken and the average "
+            "of the two must clear the margin."
+        )
+    if profile.fast_checks:
+        checks_what = (
+            "Only for a winner, cheapest first, stopping at the first one it fails: attainment across context "
+            "bands and memory evidence at a 25% smaller cache budget (both before question quality), then short "
+            f"requests for {ctl_s / 60:.0f} minutes, real multi-turn conversations for {live_s / 60:.0f} minutes "
+            f"and a {soak_s / 60:.0f}-minute soak at 90% of the measured capacity. Drawn from the reserve rather "
+            "than the submission's booking."
+        )
+    else:
+        checks_what = (
+            "Only for a winner, and drawn from the reserve rather than the submission's booking: attainment "
+            "across context bands, memory evidence at a 25% smaller cache budget, a short-request "
+            "control, real multi-turn conversations, and an hour-long soak at 90% of the measured "
+            "capacity."
+        )
     return [
         {
             "key": "preflight",
@@ -1003,11 +1044,7 @@ def workflow(profile) -> list[dict]:
         {
             "key": "reading",
             "name": "Capacity reading",
-            "what": (
-                f"Eight-minute runs, starting at the champion's fixed score and stepping up {step_pct:.0f}% "
-                "after every run that passes the gates. The reading is the last rate that passed; it stops "
-                "at the first run that fails."
-            ),
+            "what": reading_what,
             "when": "First part of the evaluation",
             "gpu_centi": RUN_CENTI,
             "states": ["eval_queued", "evaluating"],
@@ -1015,11 +1052,7 @@ def workflow(profile) -> list[dict]:
         {
             "key": "rule",
             "name": "The rule",
-            "what": (
-                f"A reading at or below {rep.delta_ppm / 1e4:.0f}% loses. One at or above "
-                f"{rep.clear_win_ppm / 1e4:.0f}% wins. In between, one more reading is taken and the average "
-                "of the two must clear the margin."
-            ),
+            "what": rule_what,
             "when": "As soon as the reading is in",
             "gpu_centi": 0,
             "states": ["evaluating", "not_promoted"],
@@ -1040,12 +1073,7 @@ def workflow(profile) -> list[dict]:
         {
             "key": "winner_checks",
             "name": "Winner checks",
-            "what": (
-                "Only for a winner, and drawn from the reserve rather than the submission's booking: attainment "
-                "across context bands, memory evidence at a 25% smaller cache budget, a short-request "
-                "control, real multi-turn conversations, and an hour-long soak at 90% of the measured "
-                "capacity."
-            ),
+            "what": checks_what,
             "when": "Only after a winning reading",
             "gpu_centi": env.winner_checks,
             "states": ["evaluating"],
