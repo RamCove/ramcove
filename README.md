@@ -40,13 +40,13 @@ chosen by configuration:
 | `validator_cli` | `ramcove-validator`: CPU-only; checks the operator's signed weight result and submits it as the validator's weights |
 | `apps/web` | Next.js site, read-only: overview, dashboard, submission pages, docs and rules, status |
 
-## Public demo
+## The hosted site
 
 The hosted site, https://ramcove.com, is the web app on Vercel reading a live backend on the
 operator's host: the same competition as the local stack, updated live. The site is read-only and has no
 sign-in. Miners submit with `ramcove-miner`, validators set weights with `ramcove-validator`, and the operator's
 evaluation workers run `ramcove-worker`. How it is wired, secured and operated is in
-[`docs/runbooks/public-demo.md`](docs/runbooks/public-demo.md).
+[`docs/runbooks/public-site.md`](docs/runbooks/public-site.md).
 
 If the hosted site has no backend configured it falls back to a labelled, read-only snapshot
 (`apps/web/src/preview/snapshot.json`, refreshed with `cd apps/web && npm run snapshot`).
@@ -61,7 +61,7 @@ Requirements: Docker (for PostgreSQL), Python 3.12 with [uv](https://docs.astral
 ```bash
 make setup     # install Python and web dependencies
 make db        # start PostgreSQL 17 and apply migrations
-make seed      # labelled demo dataset
+make seed      # labelled sample dataset (simulation mode)
 make dev       # API :8787, controller, two simulated workers, web app :3787
 ```
 

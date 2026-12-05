@@ -225,7 +225,7 @@ miners pay no submission fee.
 
 ## Simulation mode and network mode
 
-In simulation mode — what the public demo runs — the GPU workers use `SimulatedStack`, a coarse model of a
-memory-bound server, and every number the demo shows comes from it. It exercises the whole protocol and is
+In simulation mode, for local development, the GPU workers use `SimulatedStack`, a coarse model of a
+memory-bound server, and every number a simulated stack shows comes from it. It exercises the whole protocol and is
 not a prediction of H100 behaviour. In network mode the worker's VFIO provider runs the same pipeline on a
 whole H100, and a calibration on that hardware sets the measured values in a new profile version.

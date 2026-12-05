@@ -1,6 +1,6 @@
 # Runbook: deployment
 
-The public demo runs in simulation mode on one host (see `public-demo.md`). This runbook is the network
+The hosted site runs in network mode (see `public-site.md`). This runbook is the network
 deployment. Public deployment, production databases and GPU rentals each need separate authorization;
 what follows is the procedure to review before asking for it.
 

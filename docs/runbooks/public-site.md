@@ -72,7 +72,7 @@ sudo systemctl restart ramcove-api          # after pulling new code: also rebui
 cd apps/web && npm run build && sudo systemctl restart ramcove-web
 ```
 
-Reset the live demo to a clean state (local door only): `uv run ramcove-ctl reset` and, optionally,
+Reset the backend to a clean state (local door only): `uv run ramcove-ctl reset` and, optionally,
 `uv run ramcove-ctl scenario busy`. The running services pick the new state up by themselves.
 
 ## Rotating the proxy key
