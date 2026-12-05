@@ -106,6 +106,29 @@ class ReadingRule(Frozen):
     )
 
 
+class ChecksRule(Frozen):
+    """How long the winner checks run and in which order. A profile without this section runs a challenger whose
+    reading clears through every check at the original lengths: question quality, then the memory evidence, a
+    10-minute short-request run, a 20-minute run of real conversations and a 60-minute soak.
+
+    Version 1.0, fast checks: shorter short-request, conversation and soak runs, and the cheap checks first. A
+    challenger stops at the first check it fails: the context bands (from the reading's own runs), then the
+    memory evidence, then question quality, then short requests, real conversations and the soak. Who wins does
+    not change: a winner still passes every check. The number of quality questions is the question bank's
+    ``offline_long`` + ``offline_general``.
+    """
+
+    version: Literal["1.0"] = "1.0"
+    short_request_minutes: int = Field(5, ge=1, le=60, description="Short-request control run (P-ctl)")
+    live_minutes: int = Field(10, ge=1, le=60, description="Real conversations run (P-live)")
+    soak_minutes: int = Field(20, ge=5, le=120, description="Soak at 90% of the measured capacity")
+    stop_at_first_failure: bool = Field(True, description="Skip the remaining checks once one fails")
+
+
+# winner-check run lengths for a profile without a ``checks`` section (seconds): short requests, conversations, soak
+DEFAULT_CHECK_WINDOWS_S = (600.0, 1200.0, 3600.0)
+
+
 class QualityRule(Frozen):
     """Non-inferiority vs champion AND fixed floors vs a frozen quality reference."""
 
@@ -246,6 +269,10 @@ class ProfileVersion(Frozen):
         None,
         description="How the capacity reading is judged; absent: rule 1.0 (single runs on fresh traffic)",
     )
+    checks: ChecksRule | None = Field(
+        None,
+        description="Winner-check lengths and order; absent: the original lengths, every check runs",
+    )
     evaluator: EvaluatorPin = Field(
         default_factory=lambda: EvaluatorPin(version="0.1.0", weights_version_key=100)
     )
@@ -272,12 +299,24 @@ class ProfileVersion(Frozen):
         """The reading rule's version: "1.0" (single runs on fresh traffic) or "2.0" (paired traffic)."""
         return self.reading.version if self.reading else "1.0"
 
+    def check_windows_s(self) -> tuple[float, float, float]:
+        """Seconds of the short-request run, the real-conversations run and the soak."""
+        c = self.checks
+        if c is None:
+            return DEFAULT_CHECK_WINDOWS_S
+        return c.short_request_minutes * 60.0, c.live_minutes * 60.0, c.soak_minutes * 60.0
+
+    @property
+    def fast_checks(self) -> bool:
+        """Cheap checks first, stopping at the first failure (checks rule 1.0)."""
+        return self.checks is not None and self.checks.stop_at_first_failure
+
     def body(self) -> dict:
-        """The profile as published. Without a reading rule the section is left out, so a profile that predates
-        reading rules keeps its exact JSON, and the hash it always had, and older readers still accept it."""
-        return self.model_dump(
-            mode="json", by_alias=True, exclude={"reading"} if self.reading is None else None
-        )
+        """The profile as published. Sections a profile does not set (reading, checks) are left out, so a
+        profile that predates them keeps its exact JSON, and the hash it always had, and older readers still
+        accept it."""
+        unset = {k for k in ("reading", "checks") if getattr(self, k) is None}
+        return self.model_dump(mode="json", by_alias=True, exclude=unset or None)
 
     def rule_hash(self) -> str:
         return record_hash(self.body())
