@@ -82,6 +82,13 @@ type Item = {
   outcome: { code: string; summary: string } | null;
   created_at: string;
   updated_at: string;
+  paired?: {
+    schedules: number;
+    run: number;
+    held: number;
+    lost_schedule: number | null;
+    short_bp: number | null;
+  } | null;
 };
 
 type King = {
@@ -616,6 +623,20 @@ function stageText(s: Item) {
 }
 
 function GainValue({ s }: { s: Item }) {
+  const pr = s.paired;
+  if (pr && pr.held < pr.schedules && s.bound_gain_ppm !== null)
+    return (
+      <span
+        title={`On the champion's own traffic, 6.09% faster: it kept the champion's share of requests within the limits on ${pr.held} of ${pr.schedules} schedules${pr.lost_schedule && pr.short_bp ? `, and schedule ${pr.lost_schedule} fell ${(pr.short_bp / 100).toFixed(2)} points short` : ""}.`}
+      >
+        held {pr.held} of {pr.schedules}
+        {pr.lost_schedule && pr.short_bp ? (
+          <span className="block text-[11.5px] text-faint">
+            #{pr.lost_schedule} short {(pr.short_bp / 100).toFixed(1)} pt
+          </span>
+        ) : null}
+      </span>
+    );
   if (s.bound_gain_ppm !== null)
     return (
       <span
