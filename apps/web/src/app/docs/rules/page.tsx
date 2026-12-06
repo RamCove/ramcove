@@ -147,7 +147,7 @@ export default async function CompetitionPage() {
       <PageHeader
         eyebrow={`Rules · ${p.title}`}
         title="Competition rules"
-        lede={`A profile fixes everything that affects a raw capacity number. Scores from different profiles never share a leaderboard, and every value below is a provisional planning value, ${onH100 ? "except the champion's capacity, which is measured on H100." : "not a measurement."}`}
+        lede="A profile fixes everything that affects a raw capacity number. Scores from different profiles never share a leaderboard."
       >
         <div className="flex flex-wrap items-center gap-2">
           <Pill tone="accent">
@@ -156,24 +156,8 @@ export default async function CompetitionPage() {
           <Pill tone="neutral" title={data.rule_hash}>
             rule hash {shortHash(data.rule_hash)}
           </Pill>
-          <Pill tone={p.measured ? "ok" : "warn"}>
-            {p.measured
-              ? "calibrated on hardware"
-              : "not calibrated on hardware"}
-          </Pill>
-          <Pill tone="neutral">
-            deployment: {(p.deployment ?? p.bootstrap)?.mode}
-          </Pill>
         </div>
       </PageHeader>
-
-      {!p.measured && (
-        <Notice tone="warn" title="Provisional values">
-          The thresholds, runtimes and costs are planning values. A calibration
-          on H100 workers replaces them with measured values in a new profile
-          version.
-        </Notice>
-      )}
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Card
@@ -321,11 +305,6 @@ export default async function CompetitionPage() {
             {paired
               ? `On paired traffic every win counts as ${gain(fasterPpm, 2)}, so such a winner is set to +0.0% and is not promoted. `
               : ""}
-            {r.calibrated
-              ? ""
-              : paired
-                ? "The margin, load step and rate grid are uncalibrated until a noise study is published."
-                : "The margin, clear-win line and rate grid are uncalibrated until a noise study is published."}
           </p>
         </Card>
 
@@ -372,8 +351,10 @@ export default async function CompetitionPage() {
                 readings. Its fingerprint is published a day before its week
                 starts; when the week ends the seed is published, so anyone can
                 rebuild the bank and check the fingerprint. Every submission in
-                a week answers the same questions, and each reading also mixes
-                in a random beacon round nobody knows in advance.
+                a week answers the same questions
+                {paired
+                  ? ", and every challenger plays the same secret traffic schedules."
+                  : ", and each reading also mixes in a random round nobody knows in advance."}
               </p>
             </>
           ) : (
@@ -626,18 +607,6 @@ export default async function CompetitionPage() {
                 weights are not published on this site.
               </p>
               <div className="mt-3 space-y-2">
-                <Pill tone="sim">
-                  status: {data.weight_plan.status.replace(/_/g, " ")}
-                </Pill>{" "}
-                <Pill tone={data.weight_plan.writer_enabled ? "ok" : "warn"}>
-                  writer{" "}
-                  {data.weight_plan.writer_enabled ? "enabled" : "disabled"}
-                </Pill>
-                {data.weight_plan.notes.map((n) => (
-                  <p key={n} className="text-[12px] leading-relaxed text-muted">
-                    {n}
-                  </p>
-                ))}
                 <p className="text-[12px] leading-relaxed text-muted">
                   Chain consensus and realized emissions can differ from a
                   recommended vector. The champion never receives the operator or
