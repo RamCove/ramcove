@@ -56,3 +56,27 @@ def test_a_small_accuracy_gap_is_not_decisive_even_when_it_looks_large(profile):
     slightly_worse = StackParams("slightly-worse", base_accuracy_bp=8900)
     out = pipeline.screen(slightly_worse, champion, profile, "seed", bank, {"capacity_milli_rps": 500})
     assert out["decisive_failure"] is None, out
+
+
+def test_the_champion_answers_the_screening_questions_once_per_period(profile, monkeypatch):
+    """The first screening asks the champion (before the candidate) and returns its answers; a later screening
+    with those answers saved asks only the candidate."""
+    bank = build_bank("bank", "seed", profile.question_bank)
+    champion, cand = StackParams("champion"), StackParams("candidate")
+    asked = collections.Counter()
+    real = pipeline._outcomes
+
+    def counting(params, items, seed, *a, **k):
+        asked[params.name] += 1
+        return real(params, items, seed, *a, **k)
+
+    monkeypatch.setattr(pipeline, "_outcomes", counting)
+    first = pipeline.screen(cand, champion, profile, "seed", bank, {"capacity_milli_rps": 500})
+    saved = first["champion_screening_answers"]
+    assert saved["bank_id"] == bank.bank_id and asked == {"champion": 1, "candidate": 1}
+    asked.clear()
+    later = pipeline.screen(
+        cand, champion, profile, "seed", bank, {"capacity_milli_rps": 500, "screening_answers": saved}
+    )
+    assert asked == {"candidate": 1} and "champion_screening_answers" not in later
+    assert later["checks"] == first["checks"]
