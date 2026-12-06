@@ -11,7 +11,7 @@ import { WHITEPAPER_PDF } from "@/lib/site";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocsTabs } from "@/components/docs-tabs";
-import { chainLabel, evaluatesOnH100, type RunMeta } from "@/lib/run-mode";
+import { evaluatesOnH100, type RunMeta } from "@/lib/run-mode";
 import { apiGetOrNull } from "@/lib/server-api";
 
 export const metadata: Metadata = { title: "Docs" };
@@ -151,7 +151,6 @@ const FAILURES: [string, string, string][] = [
 export default async function DocsPage() {
   const meta = await apiGetOrNull<RunMeta>("/v1/meta");
   const h100 = evaluatesOnH100(meta);
-  const chain = chainLabel(meta?.network);
   return (
     <div className="min-w-0 space-y-8">
       <DocsTabs active="guide" />
@@ -161,32 +160,12 @@ export default async function DocsPage() {
         lede="How miners submit and how validators set weights, both from the command line, and what each failure means. The full protocol specification and the runbooks live in the repository."
       />
 
-      {!chain.dev ? (
-        <Notice
-          tone="info"
-          title={h100 ? "Evaluated on H100" : "Running live"}
-        >
-          {h100
-            ? "This site runs on the Bittensor test network. Every submission is evaluated on the operator's real H100 PCIe 80 GB worker, and the scores on this site come from that GPU. "
-            : ""}
-          Miners register a hotkey on the subnet and sign with their own
-          wallet hotkeys. Each evaluation&apos;s test seeds still come from the
-          operator&apos;s development randomness beacon rather than the public
-          drand beacon, labelled where they appear.
-        </Notice>
-      ) : h100 ? (
-        <Notice tone="info" title="Evaluated on H100, on the RamCove dev chain">
-          Every submission is evaluated on the operator&apos;s H100 PCIe
-          worker, and the scores on this site come from that GPU. The chain
-          and the randomness beacon run as the RamCove dev chain, where miners
-          and validators sign with development keys. Network mode runs the
-          same services on the Bittensor chain.
-        </Notice>
-      ) : (
-        <Notice tone="sim" title="Running in simulation mode">
-          The chain, the randomness beacon and the GPU workers run in
-          simulation mode, and every number they produce is labelled. Network
-          mode runs the same services on the chain and on H100 workers.
+      {h100 && (
+        <Notice tone="info" title="Evaluated on H100">
+          Every submission is evaluated on the operator&apos;s H100 PCIe 80 GB
+          worker, and the scores on this site come from that GPU. Miners
+          register a hotkey on the subnet and sign with their own wallet
+          hotkeys.
         </Notice>
       )}
 
@@ -324,9 +303,8 @@ uv run ramcove-miner withdraw --submission sub_... \\
           <p className="mt-4 text-[12.5px] leading-relaxed text-faint">
             The tool signs with your Bittensor wallet&apos;s hotkey (
             <Mono>--wallet</Mono>, <Mono>--hotkey</Mono>, read from{" "}
-            <Mono>~/.bittensor/wallets</Mono>); it never reads the coldkey. On
-            the dev chain <Mono>--key-uri</Mono> also takes a development key.
-            It talks to the operator&apos;s API: set <Mono>RAMCOVE_API</Mono>{" "}
+            <Mono>~/.bittensor/wallets</Mono>); it never reads the coldkey. It
+            talks to the operator&apos;s API: set <Mono>RAMCOVE_API</Mono>{" "}
             once (or pass <Mono>--api</Mono>) to the address the operator
             publishes for miners. Submissions go through the command line,
             never the website.
@@ -372,11 +350,7 @@ uv run ramcove-miner withdraw --submission sub_... \\
               </li>
             </ul>
             <pre className="overflow-x-auto rounded-[var(--radius-sm)] border border-line bg-surface-2 p-4 font-mono text-[12px] leading-relaxed text-muted">
-              {`# dev chain: a development key
-uv run ramcove-validator --api http://127.0.0.1:8787 \\
-  --key-uri //YourDevKey
-
-# network mode: reads the chain directly
+              {`# reads the chain directly
 uv run ramcove-validator --api https://<operator host>:8788 \\
   --chain-endpoint wss://<rpc> --hotkey <your hotkey>
 
@@ -397,11 +371,9 @@ curl https://<operator host>:8788/v1/weights/signer`}
               status page
             </Link>
             ).{" "}
-            {!chain.dev
-              ? "Validators set the weights on the Bittensor test network from the operator's signed weight result, with commit-reveal; the operator's server itself never writes to the chain."
-              : h100
-                ? "Validators set weights on the dev chain here."
-                : "In simulation mode the workers use the simulated provider, and validators set weights on the dev chain."}
+            Validators set the weights on chain from the operator&apos;s signed
+            weight result, with commit-reveal; the operator&apos;s server itself
+            never writes to the chain.
           </p>
         </Card>
 
@@ -509,24 +481,6 @@ curl https://<operator host>:8788/v1/weights/signer`}
           </Table>
         </Card>
 
-        <Card
-          title="Local development"
-          subtitle="Run the whole stack on one machine."
-        >
-          <pre className="overflow-x-auto rounded-[var(--radius-sm)] border border-line bg-surface-2 p-3 font-mono text-[12px] leading-relaxed text-muted">
-            {`make setup      # install Python and web dependencies
-make db         # start PostgreSQL and apply migrations
-make seed       # labelled sample dataset
-make dev        # API, controller, two workers and the web app
-make test-all   # unit and database-backed tests
-make reset      # wipe and reseed the sample data`}
-          </pre>
-          <p className="mt-3 text-[13px] leading-relaxed text-muted">
-            The repository holds the protocol specification,
-            architecture decisions and the runbooks for deployment, backup,
-            recovery, rollback and incidents.
-          </p>
-        </Card>
       </div>
     </div>
   );
