@@ -57,6 +57,19 @@ type View = {
   clear_win_ppm: number;
   paired_schedules?: number | null;
   paired_load_ppm?: number | null;
+  paired_detail?: {
+    schedules: number;
+    run: number;
+    held: number;
+    lost_schedule: number | null;
+    short_bp: number | null;
+    rows: {
+      schedule: number;
+      held: boolean;
+      champion_bp: number | null;
+      challenger_bp: number | null;
+    }[];
+  } | null;
   outcome: { code: string | null; summary: string | null };
   method: string | null;
   mechanism: string | null;
@@ -139,6 +152,9 @@ const STAGE_TITLE: Record<string, string> = {
   calibration: "Champion calibration",
   soak: "Soak test",
 };
+
+const share = (bp: number | null) =>
+  bp === null ? "—" : `${(bp / 100).toFixed(2)}%`;
 
 export default async function SubmissionPage({
   params,
@@ -323,64 +339,116 @@ export default async function SubmissionPage({
                   : `Against the champion's fixed score. One reading decides, unless it lands between ${gain(v.margin_ppm, 0)} and ${gain(v.clear_win_ppm, 0)}: then a second reading does.`
               }
             >
-              <Table
-                head={[
-                  "Reading",
-                  "Challenger",
-                  "Champion (fixed)",
-                  "Gain",
-                  "Worker",
-                ]}
-              >
-                {measured.map((c, i) => {
-                  const ratio =
-                    c.challenger_milli_rps && c.champion_milli_rps
-                      ? (c.challenger_milli_rps / c.champion_milli_rps - 1) *
-                        1e6
-                      : null;
-                  return (
-                    <tr key={c.id}>
-                      <Td>{i + 1}</Td>
-                      <Td className="num">
-                        {c.challenger_milli_rps === 0
-                          ? c.below_milli_rps
-                            ? `< ${rps(c.below_milli_rps)}`
-                            : "below the champion"
-                          : rps(c.challenger_milli_rps)}
-                      </Td>
-                      <Td className="num">{rps(c.champion_milli_rps)}</Td>
-                      <Td className="num">
-                        {c.challenger_milli_rps === 0
-                          ? c.below_gain_ppm !== null &&
-                            c.below_gain_ppm !== undefined
-                            ? `< ${gain(c.below_gain_ppm)}`
-                            : "below champion"
-                          : gain(ratio)}
-                      </Td>
-                      <Td>{c.worker}</Td>
-                    </tr>
-                  );
-                })}
-              </Table>
-              {measured.some((c) => c.challenger_milli_rps === 0) && (
-                <p className="mt-3 text-[12px] leading-relaxed text-muted">
-                  &ldquo;&lt;&rdquo; means below: a reading starts at the
-                  champion&apos;s own score. When the first 8-minute run there
-                  fails the speed rule, one more run is made a step (
-                  {gain(v.grid_step_ppm ?? 30000, 0).replace("+", "")}) below.
-                  When that run fails too, the challenger&apos;s capacity is
-                  below that lower rate, so its gain is below the figure shown.
-                  No exact rate is measured; it does not mean the challenger
-                  served nothing.
-                </p>
+              {v.paired_detail ? (
+                <>
+                  <Table
+                    head={["Schedule", "Champion", "Challenger", "Result"]}
+                  >
+                    {Array.from(
+                      { length: v.paired_detail.schedules },
+                      (_, i) => v.paired_detail?.rows[i] ?? null,
+                    ).map((row, i) => (
+                      <tr key={i}>
+                        <Td>{i + 1}</Td>
+                        <Td className="num">
+                          {row ? share(row.champion_bp) : "—"}
+                        </Td>
+                        <Td className="num">
+                          {row ? share(row.challenger_bp) : "—"}
+                        </Td>
+                        <Td>
+                          {!row ? (
+                            <span className="text-faint">not run</span>
+                          ) : row.held ? (
+                            <span className="text-ok">held</span>
+                          ) : (
+                            <span className="text-danger">
+                              lost
+                              {row.champion_bp !== null &&
+                              row.challenger_bp !== null &&
+                              row.champion_bp > row.challenger_bp
+                                ? ` · ${((row.champion_bp - row.challenger_bp) / 100).toFixed(2)} points short`
+                                : ""}
+                            </span>
+                          )}
+                        </Td>
+                      </tr>
+                    ))}
+                  </Table>
+                  <p className="mt-3 text-[12px] leading-relaxed text-muted">
+                    The share of requests answered within the time limits, on
+                    the very same requests: the champion at its fixed score, the
+                    challenger {gain(v.paired_load_ppm ?? 60900, 2)} faster. A
+                    schedule is held when the challenger&apos;s share is at
+                    least the champion&apos;s; the reading stops at the first
+                    schedule lost, and the schedules after it are not run.
+                    Holding every schedule is a win, counted as{" "}
+                    {gain(v.paired_load_ppm ?? 60900, 2)}.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <Table
+                    head={[
+                      "Reading",
+                      "Challenger",
+                      "Champion (fixed)",
+                      "Gain",
+                      "Worker",
+                    ]}
+                  >
+                    {measured.map((c, i) => {
+                      const ratio =
+                        c.challenger_milli_rps && c.champion_milli_rps
+                          ? (c.challenger_milli_rps / c.champion_milli_rps -
+                              1) *
+                            1e6
+                          : null;
+                      return (
+                        <tr key={c.id}>
+                          <Td>{i + 1}</Td>
+                          <Td className="num">
+                            {c.challenger_milli_rps === 0
+                              ? c.below_milli_rps
+                                ? `< ${rps(c.below_milli_rps)}`
+                                : "below the champion"
+                              : rps(c.challenger_milli_rps)}
+                          </Td>
+                          <Td className="num">{rps(c.champion_milli_rps)}</Td>
+                          <Td className="num">
+                            {c.challenger_milli_rps === 0
+                              ? c.below_gain_ppm !== null &&
+                                c.below_gain_ppm !== undefined
+                                ? `< ${gain(c.below_gain_ppm)}`
+                                : "below champion"
+                              : gain(ratio)}
+                          </Td>
+                          <Td>{c.worker}</Td>
+                        </tr>
+                      );
+                    })}
+                  </Table>
+                  {measured.some((c) => c.challenger_milli_rps === 0) && (
+                    <p className="mt-3 text-[12px] leading-relaxed text-muted">
+                      &ldquo;&lt;&rdquo; means below: a reading starts at the
+                      champion&apos;s own score. When the first 8-minute run
+                      there fails the speed rule, one more run is made a step (
+                      {gain(v.grid_step_ppm ?? 30000, 0).replace("+", "")})
+                      below. When that run fails too, the challenger&apos;s
+                      capacity is below that lower rate, so its gain is below
+                      the figure shown. No exact rate is measured; it does not
+                      mean the challenger served nothing.
+                    </p>
+                  )}
+                  <p className="mt-3 text-[12px] leading-relaxed text-muted">
+                    Each reading runs fresh test traffic and finds the highest
+                    request rate the challenger sustains within the latency and
+                    quality limits. The champion&apos;s score is the score it
+                    won with (version 0&apos;s was measured once on the GPU) and
+                    is not measured again.
+                  </p>
+                </>
               )}
-              <p className="mt-3 text-[12px] leading-relaxed text-muted">
-                Each reading runs fresh test traffic and finds the highest
-                request rate the challenger sustains within the latency and
-                quality limits. The champion&apos;s score is the score it won
-                with (version 0&apos;s was measured once on the GPU) and is not
-                measured again.
-              </p>
             </Card>
           )}
 
