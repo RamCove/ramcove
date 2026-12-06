@@ -567,6 +567,7 @@ def complete(ctx: AppContext, worker_id: str, job_id: str, result: dict) -> dict
             return {"job_id": job_id, "status": "done"}
         sub = lock_submission(conn, job.submission_id)
         if job.stage == "screen":
+            _store_screening_answers(conn, job, worker_id, result)
             _store_report(
                 conn,
                 ctx,
@@ -858,6 +859,20 @@ def _store_answers(conn: Connection, job, worker_id: str, result: dict) -> None:
             .where(champions.c.profile_id == job.profile_id, champions.c.version == job.champion_version)
             .values(baselines={**champ.baselines, "answers": answers})
         )
+
+
+def _store_screening_answers(conn: Connection, job, worker_id: str, result: dict) -> None:
+    """The first screening in a question-bank period has the champion answer the period's screening questions;
+    keep those answers with the worker's calibration so later screenings in the period do not ask again."""
+    answers = result.get("champion_screening_answers")
+    if not answers:
+        return
+    w = conn.execute(select(workers).where(workers.c.id == worker_id).with_for_update()).first()
+    if w is None or w.calibrated_champion_version != job.champion_version:
+        return
+    readiness = dict(w.readiness)
+    readiness["calibration"] = {**readiness.get("calibration", {}), "screening_answers": answers}
+    conn.execute(update(workers).where(workers.c.id == worker_id).values(readiness=readiness))
 
 
 def _store_paired(conn: Connection, job, worker_id: str, result: dict) -> None:
