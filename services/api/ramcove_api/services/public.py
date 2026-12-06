@@ -256,6 +256,43 @@ def run_summary(runs: list[tuple[str, dict]]) -> dict | None:
     }
 
 
+def paired_result(raw, profile) -> dict | None:
+    """Reading rule 2.0 (paired traffic): how the challenger did on each of the period's schedules, from the
+    evaluation's signed readings: held or not, and both shares of requests within the limits (basis points).
+    short_bp is how far the first schedule it lost fell short of the champion's share."""
+    rd = next(
+        (x for x in _result(raw).get("readings") or [] if x.get("rule") == "2.0" and x.get("paired")), None
+    )
+    if rd is None:
+        return None
+    rows = [
+        {
+            "schedule": x.get("schedule", i + 1),
+            "held": bool(x.get("held")),
+            "champion_bp": x.get("champion_attainment_bp"),
+            "challenger_bp": x.get("challenger_attainment_bp"),
+        }
+        for i, x in enumerate(rd["paired"])
+    ]
+    lost = next((x for x in rows if not x["held"]), None)
+    short = (
+        lost["champion_bp"] - lost["challenger_bp"]
+        if lost and lost["champion_bp"] is not None and lost["challenger_bp"] is not None
+        else None
+    )
+    schedules = (
+        profile.reading.schedules if profile is not None and profile.reading is not None else len(rows)
+    )
+    return {
+        "schedules": schedules,
+        "run": len(rows),
+        "held": sum(x["held"] for x in rows),
+        "lost_schedule": lost["schedule"] if lost else None,
+        "short_bp": short if short is not None and short > 0 else None,
+        "rows": rows,
+    }
+
+
 def run_mode_notice(
     simulated_chain: bool, gpu: dict, network: str = "ramcove-devchain", netuid: int = 0
 ) -> str:
@@ -630,6 +667,17 @@ def submission_view(ctx: AppContext, sub_id: str, viewer: str | None, roles: set
             "clear_win_ppm": profile.replacement.clear_win_ppm,
             # reading rule 2.0 (paired traffic): how many schedules, and how much faster than the champion's score
             "paired_schedules": profile.reading.schedules if paired else None,
+            # each schedule of the paired reading: held or not, the champion's and the challenger's share
+            "paired_detail": None
+            if r.state in GAIN_HELD_STATES
+            else next(
+                (
+                    pr
+                    for j in reversed(js)
+                    if j.stage == "full" and j.result and (pr := paired_result(j.result, profile))
+                ),
+                None,
+            ),
             "paired_load_ppm": round(
                 ((1 + profile.replacement.grid_step_ppm / 1e6) ** profile.reading.load_steps - 1) * 1e6
             )
@@ -1465,6 +1513,7 @@ def _list_items(ctx: AppContext, conn, profile, rows, uids, below, rolled, at) -
     ids = [r.id for r in rows]
     live_jobs = {}
     runs: dict[str, list] = {}
+    paired: dict[str, dict] = {}
     rule_profiles = {profile.rule_hash(): profile}
     if ids:
         for j in conn.execute(select(jobs).where(jobs.c.submission_id.in_(ids)).order_by(jobs.c.created_at)):
@@ -1474,6 +1523,10 @@ def _list_items(ctx: AppContext, conn, profile, rows, uids, below, rolled, at) -
                 rule_profiles[j.rule_hash] = ctx.profile_by_hash(conn, j.rule_hash)
             job_profile = rule_profiles.get(j.rule_hash or "", profile)
             runs.setdefault(j.submission_id, []).append((j.stage, job_run(j, job_profile, at)))
+            if j.stage == "full" and j.result:
+                pr = paired_result(j.result, job_profile)
+                if pr:
+                    paired[j.submission_id] = {k: v for k, v in pr.items() if k != "rows"}
     items = []
     for r in rows:
         art = arts.get(r.artifact_sha256)
@@ -1513,6 +1566,8 @@ def _list_items(ctx: AppContext, conn, profile, rows, uids, below, rolled, at) -
                 "first_gain_ppm": None if r.state in GAIN_HELD_STATES else r.first_gain_ppm,
                 "bound_gain_ppm": None if r.state in GAIN_HELD_STATES else r.bound_gain_ppm,
                 "gain_below_ppm": None if r.state in GAIN_HELD_STATES else below.get(r.id),
+                # reading rule 2.0: schedules held, and how far the lost one fell short
+                "paired": None if r.state in GAIN_HELD_STATES else paired.get(r.id),
                 "run_time": run_summary(runs.get(r.id, [])),
                 "outcome": shown["outcome"] if shown["outcome"]["code"] else None,
                 "created_at": r.created_at,
