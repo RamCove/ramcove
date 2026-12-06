@@ -191,7 +191,40 @@ def _cached_answers(calibration: dict | None, bank: Bank) -> dict | None:
     return cached
 
 
+def _screening_answers(calibration: dict | None, bank: Bank) -> dict | None:
+    """The champion's saved answers to this bank's screening questions: from its full answers or from an earlier
+    screening in the period. The packing must fit this bank's screening questions."""
+    for key in ("answers", "screening_answers"):
+        c = (calibration or {}).get(key)
+        if c and c.get("bank_id") == bank.bank_id and _packed_for(c.get("screening"), len(bank.screening)):
+            return c
+    return None
+
+
 def screen(
+    params: StackParams,
+    champion: StackParams,
+    profile: ProfileVersion,
+    seed: str,
+    bank: Bank,
+    calibration: dict | None = None,
+    on_progress: Reporter | None = None,
+) -> dict:
+    """Screening. The champion answers the period's screening questions once per worker per period, before the
+    candidate's engine starts, so the candidate's answers and its load check share one engine start; the result
+    carries the champion's answers back so later screenings in the period reuse them."""
+    fresh = None
+    if _screening_answers(calibration, bank) is None and not params.screen_failure:
+        answered = _outcomes(champion, bank.screening, bank.answer_seed, on_progress, "champion_answers")
+        fresh = {"bank_id": bank.bank_id, "screening": pack_outcomes(answered)}
+        calibration = {**(calibration or {}), "screening_answers": fresh}
+    out = _screen(params, champion, profile, seed, bank, calibration, on_progress)
+    if fresh:
+        out["champion_screening_answers"] = fresh
+    return out
+
+
+def _screen(
     params: StackParams,
     champion: StackParams,
     profile: ProfileVersion,
@@ -235,7 +268,7 @@ def screen(
             "checks": checks,
             "gpu_centi": 10,
         }
-    cached = _cached_answers(calibration, bank)
+    cached = _screening_answers(calibration, bank)
     champ_each = (
         unpack_outcomes(cached["screening"], len(items))
         if cached
